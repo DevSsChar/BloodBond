@@ -73,6 +73,16 @@ To create a seamless, efficient, and life-saving blood management ecosystem that
 - **Automated Logging**: Comprehensive inventory change tracking with audit trails
 - **Stock Level Indicators**: Visual indicators for stock status (Good/Low Stock/Critical)
 - **Expiry Management**: Advanced expiration tracking with automated alerts
+- **Stock attestations**: Per–blood-type last verified count and timestamp (dashboard or Telegram)
+- **Freshness-aware search**: Hospitals and emergency flows rank banks by how recently stock was confirmed (fresh / ageing / stale)
+
+###  **Telegram stock verification bot**
+- **Blood bank linking**: Auth key + one-time OTP from the dashboard; linked chats receive stock checks
+- **Shift & event nudges**: Cron-driven prompts at shift times and when inventory changes or units expire soon
+- **Inline workflow**: No change, or per-type updates via **Decrease** (per-lot − counters) and **Add units** (new lot + expiry date)
+- **Key rotation**: Rotate/revoke invalidates the old key and forces Telegram reauthentication
+- **Commands**: `/status` (on-demand inventory card), `/unlink`, `/start` to re-link
+- **Local dev**: Long-poll forwards updates to the app webhook (production uses Telegram webhook + Vercel cron)
 
 ###  **Enhanced Emergency System**
 - **Emergency Requests**: Priority handling for urgent blood needs with emergency call interface
@@ -184,7 +194,9 @@ bloodbond/
 │   │   ├──  hospital-requests/    # Hospital-specific request handling
 │   │   ├──  emergency/            # Emergency request handling
 │   │   ├──  chatbot/              # AI chatbot integration
-│   │   ├──  bloodbank/            # Blood bank specific operations
+│   │   ├──  bloodbank/            # Blood bank operations (incl. /api/bloodbank/telegram)
+│   │   ├──  telegram/             # Telegram webhook & production webhook setup
+│   │   ├──  cron/                 # Vercel cron (inventory nudges, birthday reminders)
 │   │   ├──  donors/               # Donor management and statistics
 │   │   ├──  donations/            # Donation tracking and management
 │   │   ├──  donation-drives/      # Drive creation and management
@@ -228,11 +240,16 @@ bloodbond/
 │   ├──  groqClient.js             # AI chatbot client
 │   ├──  knowledgeBase.js          # Enhanced chatbot knowledge base
 │   ├──  messageProcessor.js       # Message processing utilities
-│   └──  bloodCompatibility.js     # Blood type compatibility matrix
-├──  model/                        # MongoDB schemas
+│   ├──  bloodCompatibility.js     # Blood type compatibility matrix
+│   ├──  stockFreshness.js / bloodbankStock.js / inventoryNudge.js
+│   └──  telegramBot.js, telegramWebhook.js, telegramLink.js, lotEdits.js
+├──  scripts/                      # dev-with-bot.mjs, telegram-poll.mjs
+├──  model/                        # MongoDB schemas (repo uses models/)
 │   ├──  user.js                   # Enhanced user model with roles
 │   ├──  BloodRequest.js           # Blood request schema with status tracking
-│   ├──  BloodBank.js              # Blood bank information
+│   ├──  BloodBank.js              # Blood bank (+ Telegram auth fields)
+│   ├──  BloodBankStockAttestation.js # Verified counts per blood type
+│   ├──  InventoryNudge.js / TelegramChatSession.js
 │   ├──  BloodInventory.js         # Blood bank inventory management
 │   ├──  HospitalInventory.js      # Hospital inventory schema with batch tracking
 │   ├──  HospitalInventoryLog.js   # Hospital inventory audit trail
@@ -283,15 +300,37 @@ bloodbond/
    
    # AI Chatbot
    GROQ_API_KEY=your-groq-api-key
+
+   # Telegram stock bot (optional locally)
+   TELEGRAM_BOT_TOKEN=from @BotFather
+   TELEGRAM_BOT_USERNAME=your_bot_username
+   TELEGRAM_WEBHOOK_SECRET=random long secret
+   TELEGRAM_CALLBACK_SECRET=random long secret
+   CRON_SECRET=random long secret
+
+   # Feature flags (optional; defaults shown)
+   FEATURE_STOCK_NUDGES=true
+   FEATURE_STOCK_FRESHNESS_UI=true
    ```
 
 4. **Run the development server**
    ```bash
-   npm run dev
+   npm run dev          # Next.js + local Telegram poller
+   npm run dev:web      # Web only (no bot)
+   npm run dev:bot      # Poller only (needs dev:web elsewhere)
+   npm run check:freshness  # Self-check stock tier cutoffs
    ```
+
+   Only one `telegram-poll` process may run per bot token. If you see `getUpdates Conflict`, stop extra pollers or a production webhook on the same token.
 
 5. **Open your browser**
    Navigate to `http://localhost:3000`
+
+### **Blood bank → Telegram (quick start)**
+1. Blood bank dashboard → **Telegram stock bot** → **Generate key** (save once) → **Show OTP**.
+2. In Telegram, open your bot → send the key, then the 6-digit OTP (or `/start` with key in deep link).
+3. Answer stock checks: **No change**, or pick a type → **Decrease** (per expiry lot) / **Add units** (count then `YYYY-MM-DD` expiry).
+4. **Rotate key** unlinks all chats and invalidates the previous key.
 
 ---
 
@@ -355,6 +394,7 @@ export async function middleware(request) {
 - **Emergency Access**: Priority blood request handling with instant notifications
 
 ### ** Blood Bank**
+- **Telegram stock bot**: Generate/rotate auth keys, mint OTPs, link staff chats, view attestation freshness on the dashboard
 - **Advanced Inventory Management**: Complete blood stock control with analytics
 - **Request Processing**: Accept/reject blood requests with automated notifications
 - **Donor Coordination**: Manage donor appointments and communication
@@ -421,7 +461,14 @@ export async function middleware(request) {
 - Communication history and audit trails
 ```
 
-### **5. Advanced Emergency System** (`/app/emergency/`)
+### **5. Telegram stock verification** (`/lib/telegramWebhook.js`, `/api/bloodbank/telegram`)
+```javascript
+// Nudges at shift change, inventory events, stale hospital demand; /status on demand
+// Decrease: per-lot counters; Add: new BloodInventory row with user-supplied expiry
+// Attestations drive freshness_tier in find-bloodbanks and emergency nearby search
+```
+
+### **6. Advanced Emergency System** (`/app/emergency/`)
 ```javascript
 // Comprehensive emergency features
 - Guest access with minimal registration
@@ -515,6 +562,15 @@ GET    /api/inventory/logs      # Detailed inventory change history
 GET    /api/hospital-inventory  # Hospital inventory with breakdown
 POST   /api/hospital-inventory  # Add/update hospital inventory
 GET    /api/hospital-inventory/logs # Hospital inventory audit logs
+```
+
+### **Telegram & stock attestation**
+```
+GET    /api/bloodbank/telegram    # Link status, attestations, bot username
+POST   /api/bloodbank/telegram    # generate_key | mint_otp | revoke
+POST   /api/telegram/webhook      # Telegram updates (secret header)
+GET    /api/telegram/setup-webhook # Register prod webhook (CRON_SECRET header)
+POST   /api/cron/inventory-nudges # Shift/expiry nudges (CRON_SECRET)
 ```
 
 ---
@@ -639,12 +695,20 @@ const { requests, updateStatus, trackProgress, getHistory } = useRequestStatus()
    NEXTAUTH_SECRET=your-production-secret
    NEXTAUTH_URL=https://your-domain.vercel.app
    GROQ_API_KEY=your-groq-api-key
+   CRON_SECRET=your-cron-secret
+   TELEGRAM_BOT_TOKEN=...
+   TELEGRAM_BOT_USERNAME=...
+   TELEGRAM_WEBHOOK_SECRET=...
+   TELEGRAM_CALLBACK_SECRET=...
+   # TELEGRAM_WEBHOOK_URL=https://your-domain.vercel.app/api/telegram/webhook  # optional override
    ```
 
 3. **Deploy**
    - Connect GitHub repository to Vercel
    - Add environment variables
-   - Configure build settings for optimal performance
+   - `vercel.json` runs `/api/cron/inventory-nudges` every 15 minutes (requires linked Telegram chats + `CRON_SECRET`)
+   - After deploy, register Telegram webhook once: `GET /api/telegram/setup-webhook` with header `x-cron-secret: <CRON_SECRET>`
+   - Do **not** run `telegram-poll.mjs` against the same bot token while the production webhook is active
    - Deploy automatically on push with preview deployments
 
 ---
@@ -669,8 +733,10 @@ const { requests, updateStatus, trackProgress, getHistory } = useRequestStatus()
 
 **BloodBond** - *Connecting blood donors, hospitals, and blood banks for a healthier tomorrow*
 
-###  **Latest Updates (Version 2.0)**
+###  **Latest Updates**
 
+-  **Telegram stock bot**: Auth key + OTP linking, shift/expiry/demand nudges, lot-based decrease and new-lot receives with expiry
+-  **Stock freshness**: Attestations, hospital/emergency ranking by verification age, dashboard attestation summary
 -  **Donation Drive Management**: Complete drive creation and participation system
 -  **Advanced Donor-Blood Bank Communication**: Direct contact and request system
 -  **Enhanced Emergency System**: Improved emergency call interface and handling
