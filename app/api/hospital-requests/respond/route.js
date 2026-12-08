@@ -8,6 +8,8 @@ import User from '@/models/user.js';
 import { getServerSession } from 'next-auth/next';
 import { NextResponse } from 'next/server';
 import { authOptions } from '../../auth/[...nextauth]/route.js';
+import { syncUnitsReportedFromInventory } from '@/lib/bloodbankStock.js';
+import { enqueueInventoryNudge } from '@/lib/inventoryNudge.js';
 
 export async function POST(req) {
   try {
@@ -136,8 +138,8 @@ export async function POST(req) {
               units_before: oldUnits,
               units_after: hospitalInventory.units_available,
               blood_type: hospitalRequest.blood_type,
-              reason: `Received from blood bank: ${hospitalRequest.bloodbank_id.name}`,
-              reference_type: 'hospital_request',
+              notes: `Received from blood bank`,
+              performed_by: userId,
               reference_id: hospitalRequest._id
             }).save();
           } else {
@@ -162,8 +164,8 @@ export async function POST(req) {
               units_before: 0,
               units_after: hospitalRequest.units_requested,
               blood_type: hospitalRequest.blood_type,
-              reason: `Initial stock from blood bank: ${hospitalRequest.bloodbank_id.name}`,
-              reference_type: 'hospital_request',
+              notes: `Initial stock from blood bank`,
+              performed_by: userId,
               reference_id: hospitalRequest._id
             }).save();
           }
@@ -180,6 +182,17 @@ export async function POST(req) {
       }
 
       hospitalRequest.status = 'fulfilled';
+
+      Promise.resolve()
+        .then(async () => {
+          await syncUnitsReportedFromInventory(currentUserBloodBank._id);
+          await enqueueInventoryNudge({
+            bloodbankId: currentUserBloodBank._id,
+            reason: 'inventory_event',
+            contextBloodType: hospitalRequest.blood_type
+          });
+        })
+        .catch((err) => console.error('inventory event nudge', err.message));
     }
 
     await hospitalRequest.save();

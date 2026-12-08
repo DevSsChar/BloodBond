@@ -4,6 +4,8 @@ import User from '@/models/user';
 import BloodBank from '@/models/BloodBank';
 import BloodInventory from '@/models/BloodInventory';
 import { getToken } from 'next-auth/jwt';
+import { formatAge, freshnessScore, freshnessTier } from '@/lib/stockFreshness.js';
+import { getAttestationsForBanks } from '@/lib/bloodbankStock.js';
 
 const secret = process.env.NEXTAUTH_SECRET;
 
@@ -61,6 +63,14 @@ export async function POST(req) {
 
     const bloodBanksWithinRadius = [];
     const allBloodBanksWithDistance = [];
+    const bankIds = bloodBankData.map((b) => b._id);
+    const stockRows = await BloodInventory.aggregate([
+      { $match: { bloodbank_id: { $in: bankIds }, blood_type } },
+      { $group: { _id: '$bloodbank_id', units: { $sum: '$units_available' } } }
+    ]);
+    const stockMap = new Map(stockRows.map((r) => [String(r._id), r.units]));
+    const attestations = await getAttestationsForBanks(bankIds, blood_type);
+    const attMap = new Map(attestations.map((a) => [String(a.bloodbank_id), a]));
 
     for (const bankData of bloodBankData) {
       // Skip if user_id is not a blood bank admin
@@ -78,17 +88,10 @@ export async function POST(req) {
           longitude
         );
 
-        // Check inventory for this blood bank
-        const inventory = await BloodInventory.findOne({
-          bloodbank_id: bankData._id,
-          blood_type: blood_type,
-          units_available: { $gt: 0 }
-        });
-
-        console.log(`Blood bank ${bankData.name} - Distance: ${distance}km, Inventory:`, inventory);
-
-        const availableUnits = inventory ? inventory.units_available : 0;
+        const att = attMap.get(String(bankData._id));
+        const availableUnits = att?.units_reported ?? stockMap.get(String(bankData._id)) ?? 0;
         const hasBloodType = availableUnits > 0;
+        const lastVerifiedAt = att?.last_verified_at ?? null;
 
         const bankInfo = {
           bloodbank_id: bankData.user_id._id,
@@ -97,10 +100,14 @@ export async function POST(req) {
           address: bankData.address,
           latitude: latitude,
           longitude: longitude,
-          distance: Math.round(distance * 10) / 10, // Round to 1 decimal
+          distance: Math.round(distance * 10) / 10,
           available_units: availableUnits,
           has_blood_type: hasBloodType,
-          within_radius: distance <= search_radius
+          within_radius: distance <= search_radius,
+          last_verified_at: lastVerifiedAt,
+          freshness_tier: freshnessTier(lastVerifiedAt),
+          freshness_score: freshnessScore(lastVerifiedAt),
+          age_label: formatAge(lastVerifiedAt)
         };
 
         // Add to all banks list for fallback
@@ -115,9 +122,11 @@ export async function POST(req) {
 
     // Sort banks within radius by availability first, then by distance
     bloodBanksWithinRadius.sort((a, b) => {
-      // Priority: has blood type > closer distance
       if (a.has_blood_type !== b.has_blood_type) {
         return b.has_blood_type - a.has_blood_type;
+      }
+      if (a.freshness_score !== b.freshness_score) {
+        return b.freshness_score - a.freshness_score;
       }
       return a.distance - b.distance;
     });

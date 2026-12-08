@@ -488,8 +488,13 @@ const HospitalRequests = () => {
                                     {bank.address && (
                                       <div className="text-xs text-[var(--text-secondary)]">{bank.address}</div>
                                     )}
-                                    <div className="text-xs text-green-600 font-medium">
+                                    <div className={`text-xs font-medium ${bank.freshness_tier === 'stale' ? 'text-gray-500' : 'text-green-600'}`}>
                                       {bank.available_units} units of {formData.blood_type} available
+                                      {bank.freshness_tier === 'stale'
+                                        ? ` · ${bank.age_label || 'unverified'} · Call to confirm`
+                                        : bank.age_label
+                                          ? ` · ${bank.age_label}`
+                                          : ''}
                                     </div>
                                   </div>
                                   <div className="text-right">

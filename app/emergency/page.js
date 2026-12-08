@@ -677,8 +677,13 @@ const EmergencyPage = () => {
                                           <div className="font-semibold text-green-800 dark:text-green-200">
                                             {formData.bloodType} Available
                                           </div>
-                                          <div className="text-sm text-green-600 dark:text-green-400">
+                                          <div className={`text-sm ${bank.freshness_tier === 'stale' ? 'text-gray-500' : 'text-green-600 dark:text-green-400'}`}>
                                             {bank.availableUnits} units in stock
+                                            {bank.freshness_tier === 'stale'
+                                              ? ` · ${bank.age_label || 'unverified'} · Call to confirm`
+                                              : bank.age_label
+                                                ? ` · ${bank.age_label}`
+                                                : ''}
                                           </div>
                                         </div>
                                       </div>

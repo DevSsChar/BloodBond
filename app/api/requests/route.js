@@ -9,6 +9,8 @@ import DonorContactRequest from "@/models/DonorContactRequest.js";
 import InAppNotification from "@/models/InAppNotification.js";
 import { getToken } from "next-auth/jwt";
 import { getFeatureFlags } from "@/lib/featureFlags.js";
+import { syncUnitsReportedFromInventory } from "@/lib/bloodbankStock.js";
+import { enqueueInventoryNudge, enqueueStaleDemandIfNeeded } from "@/lib/inventoryNudge.js";
 
 const LOW_STOCK_THRESHOLD = Number(process.env.REPLACEMENT_LOW_STOCK_THRESHOLD || 5);
 const DIRE_SHORTAGE_THRESHOLD = Number(process.env.DIRE_SHORTAGE_THRESHOLD || 2);
@@ -224,6 +226,14 @@ export async function POST(req) {
     }
 
     const newRequest = await BloodRequest.create(requestData);
+
+    if (bloodbank_id) {
+      enqueueStaleDemandIfNeeded({
+        bloodbankId: bloodbank_id,
+        bloodType: blood_type,
+        hospitalRequestId: newRequest._id
+      }).catch((err) => console.error("stale demand nudge", err.message));
+    }
 
     return NextResponse.json(
       { 
@@ -517,6 +527,17 @@ export async function PUT(req) {
       );
 
       inventoryUnitsAfter = availableUnits - request.units_required;
+
+      Promise.resolve()
+        .then(async () => {
+          await syncUnitsReportedFromInventory(request.bloodbank_id);
+          await enqueueInventoryNudge({
+            bloodbankId: request.bloodbank_id,
+            reason: "inventory_event",
+            contextBloodType: request.blood_type
+          });
+        })
+        .catch((err) => console.error("inventory event nudge", err.message));
 
       const shouldAssignReplacement =
         featureFlags.emergencyAutoReplacementEnabled &&

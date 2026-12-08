@@ -4,6 +4,21 @@ import BloodInventory from "@/models/BloodInventory.js";
 import BloodBank from "@/models/BloodBank.js";
 import User from "@/models/user.js";
 import { getToken } from "next-auth/jwt";
+import { syncUnitsReportedFromInventory } from "@/lib/bloodbankStock.js";
+import { enqueueInventoryNudge } from "@/lib/inventoryNudge.js";
+
+function afterStockWrite(bloodbankId, bloodType) {
+  Promise.resolve()
+    .then(async () => {
+      await syncUnitsReportedFromInventory(bloodbankId);
+      await enqueueInventoryNudge({
+        bloodbankId,
+        reason: "inventory_event",
+        contextBloodType: bloodType || null
+      });
+    })
+    .catch((err) => console.error("inventory nudge", err.message));
+}
 
 export async function POST(req) {
   try {
@@ -50,6 +65,8 @@ export async function POST(req) {
       units_available: parseInt(units_available),
       expiry_date: expiryDateObj
     });
+
+    afterStockWrite(bloodBank._id, blood_type);
 
     return NextResponse.json({
       success: true,
@@ -162,6 +179,8 @@ export async function PUT(req) {
       return NextResponse.json({ error: 'Inventory item not found' }, { status: 404 });
     }
 
+    afterStockWrite(bloodBank._id, updatedItem.blood_type);
+
     return NextResponse.json({
       success: true,
       message: 'Inventory item updated successfully',
@@ -207,6 +226,8 @@ export async function DELETE(req) {
     if (!deletedItem) {
       return NextResponse.json({ error: 'Inventory item not found' }, { status: 404 });
     }
+
+    afterStockWrite(bloodBank._id, deletedItem.blood_type);
 
     return NextResponse.json({
       success: true,

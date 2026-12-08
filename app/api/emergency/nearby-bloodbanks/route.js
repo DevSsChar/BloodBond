@@ -3,6 +3,8 @@ import { getCompatibleBloodTypes } from "@/lib/bloodCompatibility.js";
 import BloodBank from "@/models/BloodBank.js";
 import BloodInventory from "@/models/BloodInventory.js";
 import { NextResponse } from "next/server";
+import { formatAge, freshnessScore, freshnessTier } from "@/lib/stockFreshness.js";
+import { getAttestationsForBanks } from "@/lib/bloodbankStock.js";
 
 export async function POST(req) {
   try {
@@ -44,33 +46,45 @@ export async function POST(req) {
     const realTimeBloodBanks = await fetchRealTimeBloodBanks(latitude, longitude);
     console.log(`Found ${realTimeBloodBanks.length} real-time blood banks from LocationIQ`);
 
+    const bankIds = dbBloodBanks.map((b) => b._id);
+    const inventoryRows = await BloodInventory.find({ bloodbank_id: { $in: bankIds } });
+    const unitsByBankType = new Map();
+    for (const row of inventoryRows) {
+      const key = `${row.bloodbank_id}:${row.blood_type}`;
+      unitsByBankType.set(key, (unitsByBankType.get(key) || 0) + row.units_available);
+    }
+    const attestations = await getAttestationsForBanks(bankIds);
+    const attMap = new Map(attestations.map((a) => [`${a.bloodbank_id}:${a.blood_type}`, a]));
+
     // 3. Combine and process all blood banks
     const allBloodBanks = [
       // Database blood banks with inventory data
-      ...await Promise.all(dbBloodBanks.map(async (bank) => {
-        let inventory = null;
+      ...dbBloodBanks.map((bank) => {
         let hasRequestedBloodType = false;
         let compatibleInventory = [];
         let hasCompatibleBloodType = false;
+        let availableUnits = 0;
+        let lastVerifiedAt = null;
         
         if (bloodType) {
-          // Get compatible blood types for this request
           const compatibleTypes = getCompatibleBloodTypes(bloodType);
-          
-          // Check for exact blood type match
-          inventory = await BloodInventory.findOne({ 
-            bloodbank_id: bank._id, 
-            blood_type: bloodType,
-            units_available: { $gt: 0 }
-          });
-          hasRequestedBloodType = !!inventory;
-          
-          // Check for compatible blood types
-          compatibleInventory = await BloodInventory.find({
-            bloodbank_id: bank._id,
-            blood_type: { $in: compatibleTypes },
-            units_available: { $gt: 0 }
-          });
+          const exactAtt = attMap.get(`${bank._id}:${bloodType}`);
+          availableUnits = exactAtt?.units_reported ?? unitsByBankType.get(`${bank._id}:${bloodType}`) ?? 0;
+          lastVerifiedAt = exactAtt?.last_verified_at ?? null;
+          hasRequestedBloodType = availableUnits > 0;
+          compatibleInventory = compatibleTypes
+            .map((type) => {
+              const att = attMap.get(`${bank._id}:${type}`);
+              const units = att?.units_reported ?? unitsByBankType.get(`${bank._id}:${type}`) ?? 0;
+              return {
+                blood_type: type,
+                units_available: units,
+                isExactMatch: type === bloodType,
+                last_verified_at: att?.last_verified_at ?? null,
+                freshness_tier: freshnessTier(att?.last_verified_at)
+              };
+            })
+            .filter((inv) => inv.units_available > 0);
           hasCompatibleBloodType = compatibleInventory.length > 0;
         }
         
@@ -85,16 +99,16 @@ export async function POST(req) {
           source: 'database',
           hasRequestedBloodType,
           hasCompatibleBloodType,
-          availableUnits: inventory ? inventory.units_available : 0,
-          compatibleInventory: compatibleInventory.map(inv => ({
-            blood_type: inv.blood_type,
-            units_available: inv.units_available,
-            isExactMatch: inv.blood_type === bloodType
-          })),
+          availableUnits,
+          last_verified_at: lastVerifiedAt,
+          freshness_tier: freshnessTier(lastVerifiedAt),
+          freshness_score: freshnessScore(lastVerifiedAt),
+          age_label: formatAge(lastVerifiedAt),
+          compatibleInventory,
           totalCompatibleUnits: compatibleInventory.reduce((sum, inv) => sum + inv.units_available, 0),
-          inventory
+          inventory: hasRequestedBloodType ? { units_available: availableUnits } : null
         };
-      })),
+      }),
       
       // Real-time blood banks from LocationIQ Places
       ...realTimeBloodBanks.map(bank => ({
@@ -137,11 +151,13 @@ export async function POST(req) {
         
         const aScore = (a.source === 'database' ? 10 : 3) + 
                       (a.hasRequestedBloodType ? 10 : 0) + 
-                      (a.hasCompatibleBloodType && !a.hasRequestedBloodType ? 5 : 0) + 
+                      (a.hasCompatibleBloodType && !a.hasRequestedBloodType ? 5 : 0) +
+                      ((a.freshness_score || 0) / 12) * 4 +
                       (1 / (a.distance + 1));
         const bScore = (b.source === 'database' ? 10 : 3) + 
                       (b.hasRequestedBloodType ? 10 : 0) + 
-                      (b.hasCompatibleBloodType && !b.hasRequestedBloodType ? 5 : 0) + 
+                      (b.hasCompatibleBloodType && !b.hasRequestedBloodType ? 5 : 0) +
+                      ((b.freshness_score || 0) / 12) * 4 +
                       (1 / (b.distance + 1));
         return bScore - aScore;
       });

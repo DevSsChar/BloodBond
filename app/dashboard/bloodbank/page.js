@@ -1,7 +1,7 @@
 "use client"
 import React, { useState, useEffect } from 'react';
 import { useSession } from 'next-auth/react';
-import { Building2, Users, Activity, TrendingUp, Package } from 'lucide-react';
+import { Building2, Users, Activity, TrendingUp, Package, KeyRound } from 'lucide-react';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import Link from 'next/link';
 
@@ -15,10 +15,76 @@ const BloodBankDashboard = () => {
   });
   const [bloodTypeBreakdown, setBloodTypeBreakdown] = useState({});
   const [loading, setLoading] = useState(true);
+  const [telegram, setTelegram] = useState(null);
+  const [plainKey, setPlainKey] = useState(null);
+  const [plainOtp, setPlainOtp] = useState(null);
+  const [keyMasked, setKeyMasked] = useState(false);
+  const [otpMasked, setOtpMasked] = useState(false);
+  const [telegramBusy, setTelegramBusy] = useState(false);
 
   useEffect(() => {
     fetchInventoryStats();
+    fetchTelegram();
   }, []);
+
+  const fetchTelegram = async () => {
+    try {
+      const response = await fetch('/api/bloodbank/telegram');
+      if (response.ok) setTelegram(await response.json());
+    } catch (error) {
+      console.error('Error fetching telegram status:', error);
+    }
+  };
+
+  const telegramAction = async (action) => {
+    setTelegramBusy(true);
+    try {
+      const response = await fetch('/api/bloodbank/telegram', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action })
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        alert(data.error || 'Request failed');
+        return;
+      }
+      if (action === 'generate_key') {
+        setPlainKey(data.key);
+        setKeyMasked(false);
+        setPlainOtp(null);
+        setOtpMasked(false);
+      }
+      if (action === 'mint_otp') {
+        setPlainOtp(data.otp);
+        setOtpMasked(false);
+      }
+      if (action === 'revoke') {
+        setPlainKey(null);
+        setPlainOtp(null);
+        setKeyMasked(false);
+        setOtpMasked(false);
+      }
+      await fetchTelegram();
+    } catch (error) {
+      console.error('Telegram action failed:', error);
+    } finally {
+      setTelegramBusy(false);
+    }
+  };
+
+  const copySecret = async (value, kind) => {
+    if (!value) return;
+    await navigator.clipboard.writeText(value);
+    if (kind === 'key') {
+      setKeyMasked(true);
+      setPlainKey(null);
+    }
+    if (kind === 'otp') {
+      setOtpMasked(true);
+      setPlainOtp(null);
+    }
+  };
 
   const fetchInventoryStats = async () => {
     try {
@@ -177,6 +243,88 @@ const BloodBankDashboard = () => {
                   </div>
                 </button>
               </Link>
+              
+              <div className="p-4 border border-[var(--border-color)] rounded-lg space-y-3">
+                <div className="flex items-center">
+                  <KeyRound className="h-5 w-5 mr-2 text-[#ef4444]" />
+                  <div className="font-medium text-[var(--text-primary)]">Telegram stock bot</div>
+                </div>
+                <p className="text-sm text-[var(--text-secondary)]">
+                  Generate a key, then a one-time code. In Telegram send the key, then the code.
+                </p>
+                {telegram?.botUsername && (
+                  <a
+                    className="text-sm text-[#ef4444] underline"
+                    href={`https://t.me/${telegram.botUsername.replace(/^@/, '')}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Open @{telegram.botUsername.replace(/^@/, '')}
+                  </a>
+                )}
+                <p className="text-xs text-[var(--text-secondary)]">
+                  {telegram?.hasKey ? `Key prefix ${telegram.prefix} · ${telegram.linkedCount} chat(s) linked` : 'No key yet'}
+                </p>
+                {(plainKey || keyMasked) && (
+                  <div className="flex items-center gap-2 bg-[var(--background)] p-2 rounded">
+                    <span className="text-sm break-all font-mono">
+                      {keyMasked || !plainKey ? 'Auth key: ••••••••••••••••' : `Auth key: ${plainKey}`}
+                    </span>
+                    {plainKey && !keyMasked && (
+                      <button type="button" className="text-xs text-[#ef4444] shrink-0" onClick={() => copySecret(plainKey, 'key')}>
+                        Copy
+                      </button>
+                    )}
+                  </div>
+                )}
+                {(plainOtp || otpMasked) && (
+                  <div className="flex items-center gap-2 bg-[var(--background)] p-2 rounded">
+                    <span className="text-lg font-mono">
+                      {otpMasked || !plainOtp ? 'OTP: ••••••' : `OTP: ${plainOtp}`}
+                    </span>
+                    {plainOtp && !otpMasked && (
+                      <button type="button" className="text-xs text-[#ef4444] shrink-0" onClick={() => copySecret(plainOtp, 'otp')}>
+                        Copy
+                      </button>
+                    )}
+                  </div>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={telegramBusy}
+                    onClick={() => telegramAction('generate_key')}
+                    className="px-3 py-2 text-sm bg-[#ef4444] text-white rounded-lg disabled:opacity-50"
+                  >
+                    {telegram?.hasKey ? 'Rotate key (old key dies)' : 'Generate key'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={telegramBusy || !telegram?.hasKey}
+                    onClick={() => telegramAction('mint_otp')}
+                    className="px-3 py-2 text-sm border border-[var(--border-color)] rounded-lg disabled:opacity-50"
+                  >
+                    Show OTP
+                  </button>
+                  <button
+                    type="button"
+                    disabled={telegramBusy || !telegram?.hasKey}
+                    onClick={() => telegramAction('revoke')}
+                    className="px-3 py-2 text-sm text-red-600 disabled:opacity-50"
+                  >
+                    Revoke
+                  </button>
+                </div>
+                {telegram?.attestations && (
+                  <div className="grid grid-cols-2 gap-1 text-xs text-[var(--text-secondary)]">
+                    {telegram.attestations.map((row) => (
+                      <div key={row.blood_type}>
+                        {row.blood_type}: {row.units_reported} · {row.age_label}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
               
               <Link href="/donors">
                 <button className="w-full text-left p-4 bg-[var(--background)] border border-[var(--border-color)] rounded-lg hover:bg-[var(--card-background)] transition-colors">

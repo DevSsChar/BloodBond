@@ -3,10 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev --turbopack",
+    "dev": "node scripts/dev-with-bot.mjs",
+    "dev:web": "next dev --turbopack",
+    "dev:bot": "node scripts/telegram-poll.mjs",
     "build": "next build --turbopack",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "check:freshness": "node --experimental-default-type=module lib/stockFreshness.selfcheck.js"
   },
   "dependencies": {
     "@google/generative-ai": "^0.24.1",

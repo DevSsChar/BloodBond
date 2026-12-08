@@ -3,7 +3,9 @@ import BloodInventory from '@/models/BloodInventory.js';
 import HospitalInventory from '@/models/HospitalInventory.js';
 import HospitalInventoryLog from '@/models/HospitalInventoryLog.js';
 import HospitalRequest from '@/models/HospitalRequest.js';
+import BloodBank from '@/models/BloodBank.js';
 import User from '@/models/user.js';
+import { enqueueInventoryNudge, enqueueStaleDemandIfNeeded } from '@/lib/inventoryNudge.js';
 import { getServerSession } from 'next-auth/next';
 import { NextResponse } from 'next/server';
 import { authOptions } from '../auth/[...nextauth]/route.js';
@@ -127,6 +129,17 @@ export async function POST(req) {
 
     await hospitalRequest.save();
 
+    const targetBank = await BloodBank.findOne({
+      $or: [{ _id: bloodbank_id }, { user_id: bloodbank_id }]
+    });
+    if (targetBank) {
+      enqueueStaleDemandIfNeeded({
+        bloodbankId: targetBank._id,
+        bloodType: blood_type,
+        hospitalRequestId: hospitalRequest._id
+      }).catch((err) => console.error("stale demand nudge", err.message));
+    }
+
     // Populate the created request for response
     await hospitalRequest.populate('hospital_id', 'name email');
     await hospitalRequest.populate('bloodbank_id', 'name email');
@@ -208,6 +221,15 @@ export async function PUT(req) {
       // Reduce blood bank inventory
       inventory.units_available -= hospitalRequest.units_requested;
       await inventory.save();
+
+      const respondingBank = await BloodBank.findOne({ user_id: session.user.id });
+      if (respondingBank) {
+        enqueueInventoryNudge({
+          bloodbankId: respondingBank._id,
+          reason: 'inventory_event',
+          contextBloodType: hospitalRequest.blood_type
+        }).catch((err) => console.error('inventory event nudge', err.message));
+      }
 
       // If request is for inventory (not patient), add to hospital inventory
       if (hospitalRequest.request_type === 'inventory') {
