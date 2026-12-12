@@ -26,8 +26,20 @@ export async function POST(req) {
 
     console.log("🔵 Parsing request body...");
     const body = await req.json();
-    const { name, date_of_birth, age, weight, blood_type, mobile_number, emergency_contact_mobile } = body;
-    console.log("🔵 Request data:", { name, date_of_birth, age, weight, blood_type, mobile_number, emergency_contact_mobile });
+    const { name, date_of_birth, age, gender, weight, blood_type, mobile_number, emergency_contact_mobile } = body;
+    console.log("🔵 Request data:", { name, date_of_birth, age, gender, weight, blood_type, mobile_number, emergency_contact_mobile });
+
+    let normalizedGender = null;
+    if (gender !== undefined && gender !== null && String(gender).trim() !== "") {
+      const g = String(gender).trim().toLowerCase();
+      if (!["male", "female", "other"].includes(g)) {
+        return NextResponse.json(
+          { error: "Invalid gender. Must be 'male', 'female', or 'other'" },
+          { status: 400 }
+        );
+      }
+      normalizedGender = g;
+    }
 
     console.log("Donor registration for user ID:", token.userId);
 
@@ -114,16 +126,20 @@ export async function POST(req) {
     
     if (existingDonor) {
       console.log("🔵 Updating existing donor profile...");
+      const donorUpdate = {
+        date_of_birth: parsedDob,
+        age,
+        weight,  // Add weight field
+        blood_type,
+        mobile_number,
+        emergency_contact_mobile,
+      };
+      if (normalizedGender !== null && !existingDonor.gender) {
+        donorUpdate.gender = normalizedGender;
+      }
       donor = await Donor.findByIdAndUpdate(
         existingDonor._id,
-        {
-          date_of_birth: parsedDob,
-          age,
-          weight,  // Add weight field
-          blood_type,
-          mobile_number,
-          emergency_contact_mobile,
-        },
+        donorUpdate,
         { new: true }
       );
     } else {
@@ -132,6 +148,7 @@ export async function POST(req) {
         user_id: token.userId,
         date_of_birth: parsedDob,
         age,
+        gender: normalizedGender,
         weight,  // Add weight field
         blood_type,
         mobile_number,

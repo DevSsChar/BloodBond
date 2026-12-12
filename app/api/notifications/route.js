@@ -19,7 +19,10 @@ export async function GET(req) {
     const unreadOnly = searchParams.get("unreadOnly") === "true";
     const limit = Number(searchParams.get("limit") || 20);
 
-    const query = { user_id: new mongoose.Types.ObjectId(userId) };
+    const query = {
+      user_id: new mongoose.Types.ObjectId(userId),
+      send_date: { $lte: new Date() }
+    };
     if (unreadOnly) query.is_read = false;
 
     const notifications = await InAppNotification.find(query)

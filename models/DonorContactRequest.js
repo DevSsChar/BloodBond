@@ -26,7 +26,7 @@ const donorContactRequestSchema = new mongoose.Schema({
   },
   status: {
     type: String,
-    enum: ['pending', 'accepted', 'rejected', 'expired'],
+    enum: ['pending', 'accepted', 'rejected', 'expired', 'completed', 'no_show'],
     default: 'pending'
   },
   requestDate: {
@@ -36,9 +36,22 @@ const donorContactRequestSchema = new mongoose.Schema({
   responseDate: {
     type: Date
   },
+  completedAt: {
+    type: Date,
+    default: null
+  },
+  completedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null
+  },
+  noShowAt: {
+    type: Date,
+    default: null
+  },
   expiresAt: {
     type: Date,
-    default: () => new Date(Date.now() + 24 * 60 * 60 * 1000) // 24 hours from now
+    default: () => new Date(Date.now() + 24 * 60 * 60 * 1000) // 24 hours from now for pending requests
   }
 }, {
   timestamps: true

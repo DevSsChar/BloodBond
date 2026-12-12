@@ -167,6 +167,7 @@ export async function GET(req) {
     // Transform data for frontend
     const transformedDonors = filteredDonors.map(donor => ({
       _id: donor._id,
+      user_id: donor.user_id?._id || null,
       name: donor.user_id?.name || 'Unknown',
       email: donor.user_id?.email || 'No email',
       mobile_number: donor.mobile_number || 'No phone',
@@ -174,6 +175,9 @@ export async function GET(req) {
       age: donor.age,
       address: donor.address || 'No address provided',
       last_donation_date: donor.last_donation_date || new Date('2024-01-01'),
+      has_donated_before: Boolean(donor.last_donation_date),
+      next_eligible_at: donor.next_eligible_at || null,
+      gender: donor.gender || null,
       total_donations: donor.total_donations || 0,
       status: donor.status || 'Active',
       is_critical_ready: donor.is_critical_ready || false,

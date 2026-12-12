@@ -2,7 +2,37 @@ import { NextResponse } from "next/server";
 import connectDB from "@/db/connectDB.mjs";
 import DonationDrive from "@/models/DonationDrive.js";
 import DriveRegistration from "@/models/DriveRegistration.js";
+import Donor from "@/models/Doner.js";
 import { authenticateRole } from "@/lib/roleAuth.js";
+import { recordCompletedDonation } from "@/lib/donations.js";
+
+async function enrichRegistrationsWithDonorProfiles(registrations) {
+  const userIds = registrations
+    .map((r) => r.donor_id?._id || r.donor_id)
+    .filter(Boolean);
+  if (!userIds.length) return registrations;
+
+  const profiles = await Donor.find({ user_id: { $in: userIds } })
+    .select("user_id mobile_number blood_type gender")
+    .lean();
+  const profileByUser = new Map(profiles.map((p) => [String(p.user_id), p]));
+
+  return registrations.map((reg) => {
+    const obj = typeof reg.toObject === "function" ? reg.toObject() : { ...reg };
+    const uid = String(obj.donor_id?._id || obj.donor_id || "");
+    const profile = profileByUser.get(uid);
+    if (obj.donor_id && typeof obj.donor_id === "object" && profile) {
+      obj.donor_id = {
+        ...obj.donor_id,
+        phone: obj.donor_id.phone || profile.mobile_number || null,
+        mobile_number: profile.mobile_number || null,
+        blood_type: obj.donor_id.blood_type || profile.blood_type || null,
+        gender: profile.gender || null
+      };
+    }
+    return obj;
+  });
+}
 
 // Get registrations for a specific drive
 export async function GET(req, { params }) {
@@ -34,11 +64,13 @@ export async function GET(req, { params }) {
     }
 
     // Get all registrations for this drive
-    const registrations = await DriveRegistration.find({
+    const rawRegistrations = await DriveRegistration.find({
       drive_id: id
     })
-    .populate('donor_id', 'name email phone blood_type')
+    .populate('donor_id', 'name email')
     .sort({ registration_date: -1 });
+
+    const registrations = await enrichRegistrationsWithDonorProfiles(rawRegistrations);
 
     // Group registrations by status
     const stats = {
@@ -79,7 +111,7 @@ export async function PATCH(req, { params }) {
   try {
     const { id } = await params;
     const body = await req.json();
-    const { registration_id, status } = body;
+    const { registration_id, status, units_donated = 1 } = body;
 
     // Validate status
     const validStatuses = ['registered', 'attended', 'cancelled'];
@@ -104,27 +136,53 @@ export async function PATCH(req, { params }) {
       );
     }
 
-    // Update registration status
-    const registration = await DriveRegistration.findOneAndUpdate(
-      { _id: registration_id, drive_id: id },
-      { 
-        status,
-        attendance_date: status === 'attended' ? new Date() : undefined
-      },
-      { new: true }
-    ).populate('donor_id', 'name email phone blood_type');
+    const existingRegistration = await DriveRegistration.findOne({
+      _id: registration_id,
+      drive_id: id
+    });
 
-    if (!registration) {
+    if (!existingRegistration) {
       return NextResponse.json(
         { error: "Registration not found" },
         { status: 404 }
       );
     }
 
+    const now = new Date();
+    const transitioningToAttended =
+      status === 'attended' && existingRegistration.status !== 'attended';
+
+    existingRegistration.status = status;
+    if (status === 'attended' && !existingRegistration.attendance_date) {
+      existingRegistration.attendance_date = now;
+    }
+    await existingRegistration.save();
+
+    await existingRegistration.populate('donor_id', 'name email');
+    const [enriched] = await enrichRegistrationsWithDonorProfiles([existingRegistration]);
+
+    let donationResult = null;
+    if (transitioningToAttended) {
+      donationResult = await recordCompletedDonation({
+        donorUserId: existingRegistration.donor_id?._id || existingRegistration.donor_id,
+        bloodbankUserId: auth.userId,
+        unitsDonated: units_donated,
+        donatedAt: existingRegistration.attendance_date || now,
+        recordedByUserId: auth.userId,
+        source: "drive",
+        sourceId: existingRegistration._id
+      });
+    }
+
     return NextResponse.json({
       success: true,
-      message: "Registration status updated successfully",
-      registration
+      message: transitioningToAttended
+        ? "Donor marked attended, donation recorded, and thank-you email scheduled"
+        : "Registration status updated successfully",
+      registration: enriched,
+      donation: donationResult?.donation || null,
+      scheduledEmailsCount: donationResult?.scheduledEmailsCount || 0,
+      nextEligibleAt: donationResult?.nextEligibleAt || null
     });
 
   } catch (error) {

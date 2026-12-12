@@ -115,7 +115,7 @@ export async function GET(request) {
       }
       
       // Get requests grouped by status
-      const [pendingRequests, acceptedRequests, rejectedRequests] = await Promise.all([
+      const [pendingRequests, acceptedRequests, rejectedRequests, completedRequests] = await Promise.all([
         DonorContactRequest.find({ donorId: donor._id, status: 'pending' })
           .populate('requesterId', 'name email')
           .sort({ createdAt: -1 }),
@@ -124,24 +124,29 @@ export async function GET(request) {
           .sort({ responseDate: -1 }),
         DonorContactRequest.find({ donorId: donor._id, status: 'rejected' })
           .populate('requesterId', 'name email')
-          .sort({ responseDate: -1 })
+          .sort({ responseDate: -1 }),
+        DonorContactRequest.find({ donorId: donor._id, status: 'completed' })
+          .populate('requesterId', 'name email')
+          .sort({ completedAt: -1 })
       ]);
       
       // Combine all requests for backward compatibility with requests array
       const allRequests = [
         ...pendingRequests,
         ...acceptedRequests,
+        ...completedRequests,
         ...rejectedRequests
       ].sort((a, b) => 
         // Sort by most recent date (created or responded)
-        new Date(b.responseDate || b.createdAt) - new Date(a.responseDate || a.createdAt)
+        new Date(b.completedAt || b.responseDate || b.createdAt) - new Date(a.completedAt || a.responseDate || a.createdAt)
       );
       
       return NextResponse.json({ 
         requests: allRequests,
         pendingRequests,
         acceptedRequests,
-        rejectedRequests
+        rejectedRequests,
+        completedRequests
       });
       
     } else if (donorId) {

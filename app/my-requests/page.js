@@ -218,7 +218,14 @@ const UserRequestsPage = () => {
                       <div className="mb-4 p-4 bg-orange-50 border border-orange-200 rounded">
                         <h4 className="font-medium text-orange-800 mb-2">⚠️ Shortage Handling Status</h4>
 
-                        {request.replacement_assignment_status === 'assigned' && request.replacement_donor_id ? (
+                        {request.replacement_assignment_status === 'completed' && request.replacement_donor_id ? (
+                          <div className="bg-emerald-100 border border-emerald-300 rounded p-3">
+                            <p className="text-sm font-semibold text-emerald-800">✅ Replacement Donation Completed</p>
+                            <p className="text-xs text-emerald-700 mt-1">
+                              A replacement donor completed donation{request.replacement_completed_at ? ` on ${formatDate(request.replacement_completed_at)}` : ''}.
+                            </p>
+                          </div>
+                        ) : request.replacement_assignment_status === 'assigned' && request.replacement_donor_id ? (
                           <div className="bg-green-100 border border-green-300 rounded p-3">
                             <p className="text-sm font-semibold text-green-800">✅ Replacement Donor Assigned</p>
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-sm text-green-700 mt-2">

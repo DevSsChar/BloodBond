@@ -18,12 +18,14 @@ const bloodRequestSchema = new mongoose.Schema({
   replacement_needed: { type: Boolean, default: false },
   replacement_assignment_status: {
     type: String,
-    enum: ["not_required", "queued", "assigned", "not_found"],
+    enum: ["not_required", "queued", "assigned", "completed", "no_show", "not_found"],
     default: "not_required"
   },
   replacement_donor_id: { type: mongoose.Schema.Types.ObjectId, ref: "Donor", default: null },
   replacement_contact_request_id: { type: mongoose.Schema.Types.ObjectId, ref: "DonorContactRequest", default: null },
   replacement_message: { type: String, default: null },
+  replacement_completed_at: { type: Date, default: null },
+  replacement_donation_id: { type: mongoose.Schema.Types.ObjectId, ref: "Donation", default: null },
   emergency_contact_name: { type: String, default: null },
   emergency_contact_mobile: { type: String, default: null },
   // Additional fields for emergency requests

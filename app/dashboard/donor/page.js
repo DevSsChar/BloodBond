@@ -30,13 +30,19 @@ const DonorDashboard = () => {
   const [rejectedRequests, setRejectedRequests] = useState([]);
   const [criticalSettings, setCriticalSettings] = useState({
     is_critical_ready: false,
-    current_location: { coordinates: [0, 0] }
+    current_location: { coordinates: [0, 0] },
+    gender: null,
+    eligibility_days: 120
   });
   const [loading, setLoading] = useState(true);
   const [donorStats, setDonorStats] = useState({
     totalDonations: 0,
     livesSaved: 0,
-    acceptedRequests: 0
+    acceptedRequests: 0,
+    gender: null,
+    lastDonationDate: null,
+    nextEligibleAt: null,
+    eligibilityDays: 120
   });
   const [recentActivity, setRecentActivity] = useState([]);
   const [notifications, setNotifications] = useState([]);
@@ -88,7 +94,9 @@ const DonorDashboard = () => {
         const data = await response.json();
         setCriticalSettings({
           is_critical_ready: data.is_critical_ready || false,
-          current_location: data.current_location || { coordinates: [0, 0] }
+          current_location: data.current_location || { coordinates: [0, 0] },
+          gender: data.gender || null,
+          eligibility_days: data.eligibility_days || 120
         });
       } else {
         console.error('Failed to fetch critical settings:', response.status, response.statusText);
@@ -130,7 +138,11 @@ const DonorDashboard = () => {
         setDonorStats({
           totalDonations: data.totalDonations || 0,
           livesSaved: data.livesSaved || 0,
-          acceptedRequests: data.acceptedRequests || 0
+          acceptedRequests: data.acceptedRequests || 0,
+          gender: data.gender || null,
+          lastDonationDate: data.lastDonationDate || null,
+          nextEligibleAt: data.nextEligibleAt || null,
+          eligibilityDays: data.eligibilityDays || 120
         });
         setRecentActivity(data.recentActivity || []);
       } else {
@@ -184,13 +196,20 @@ const DonorDashboard = () => {
         setCriticalSettings(prev => ({ 
           ...prev, 
           is_critical_ready: data.is_critical_ready,
-          current_location: data.current_location || prev.current_location
+          current_location: data.current_location || prev.current_location,
+          gender: data.gender ?? prev.gender,
+          eligibility_days: data.eligibility_days ?? prev.eligibility_days
         }));
+        await fetchDonorStats();
+        return { ok: true, data };
       } else {
+        const errData = await response.json().catch(() => ({}));
         console.error('Failed to update settings:', response.status, response.statusText);
+        return { ok: false, error: errData.error || 'Failed to update settings' };
       }
     } catch (error) {
       console.error('Error updating critical settings:', error);
+      return { ok: false, error: 'Failed to update settings' };
     }
   };
 
@@ -393,6 +412,11 @@ const OverviewTab = ({ criticalSettings, donorStats, recentActivity, notificatio
               <div>
                 <p className="text-sm font-medium text-[var(--text-primary)]">{notification.title}</p>
                 <p className="text-sm text-[var(--text-secondary)] mt-1">{notification.message}</p>
+                {notification.send_date && (
+                  <p className="text-xs text-[var(--text-secondary)] mt-1">
+                    {new Date(notification.send_date).toLocaleString()}
+                  </p>
+                )}
               </div>
               <button 
                 onClick={() => onMarkAsRead(notification._id)}
@@ -442,7 +466,14 @@ const OverviewTab = ({ criticalSettings, donorStats, recentActivity, notificatio
         <div className="flex items-center justify-between">
           <div>
             <p className="text-sm text-[var(--text-secondary)]">Next Eligible</p>
-            <p className="text-2xl font-bold text-[var(--text-primary)]">Now</p>
+            <p className="text-lg font-bold text-[var(--text-primary)]">
+              {!donorStats.nextEligibleAt || new Date(donorStats.nextEligibleAt) <= new Date()
+                ? 'Now'
+                : new Date(donorStats.nextEligibleAt).toLocaleDateString()}
+            </p>
+            <p className="text-xs text-[var(--text-secondary)] mt-1">
+              {donorStats.eligibilityDays || 120}-day interval
+            </p>
           </div>
           <Calendar className="h-8 w-8 text-[#ef4444]" />
         </div>
@@ -914,16 +945,46 @@ const RequestsTab = ({ pendingRequests, acceptedRequests, rejectedRequests, crit
   );
 };
 
-// Settings Tab Component (With Location)
+// Settings Tab Component (With Location & Eligibility Profile)
 const SettingsTab = ({ settings, onUpdateSettings }) => {
   const [isReady, setIsReady] = useState(settings.is_critical_ready || false);
+  const [gender, setGender] = useState(settings.gender || '');
+  const [savingGender, setSavingGender] = useState(false);
+  const [genderSaved, setGenderSaved] = useState(false);
+  const [genderError, setGenderError] = useState('');
   const [isUpdating, setIsUpdating] = useState(false);
+  const isGenderLocked = Boolean(settings.gender);
   const [gettingLocation, setGettingLocation] = useState(false);
 
   // Update local state when settings change
   useEffect(() => {
     setIsReady(settings.is_critical_ready || false);
   }, [settings.is_critical_ready]);
+
+  useEffect(() => {
+    setGender(settings.gender || '');
+  }, [settings.gender]);
+
+  const handleGenderSave = async (e) => {
+    e.preventDefault();
+    if (!gender || isGenderLocked) return;
+    if (!window.confirm('Once saved, your gender cannot be changed later. Confirm saving?')) {
+      return;
+    }
+    setSavingGender(true);
+    setGenderSaved(false);
+    setGenderError('');
+    try {
+      const res = await onUpdateSettings({ gender });
+      if (res?.ok) {
+        setGenderSaved(true);
+      } else {
+        setGenderError(res?.error || 'Could not save gender');
+      }
+    } finally {
+      setSavingGender(false);
+    }
+  };
 
   const getCurrentLocation = () => {
     return new Promise((resolve, reject) => {
@@ -1016,7 +1077,71 @@ const SettingsTab = ({ settings, onUpdateSettings }) => {
 
   return (
     <div className="space-y-6">
-      <h2 className="text-2xl font-bold text-[var(--text-primary)]">Emergency Service Settings</h2>
+      <h2 className="text-2xl font-bold text-[var(--text-primary)]">Emergency &amp; Eligibility Settings</h2>
+
+      <div className="bg-[var(--card-background)] p-6 rounded-lg border border-[var(--border-color)]">
+        <div className="flex items-center justify-between mb-2">
+          <h3 className="text-lg font-semibold text-[var(--text-primary)]">Donor Profile &amp; Eligibility</h3>
+          {isGenderLocked && (
+            <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-green-100 text-green-700">
+              Locked
+            </span>
+          )}
+        </div>
+        <p className="text-sm text-[var(--text-secondary)] mb-4">
+          {isGenderLocked
+            ? `Your gender is locked (${settings.gender}) with a ${settings.eligibility_days || 120}-day recovery interval between whole-blood donations.`
+            : 'Select your gender to set your medically recommended recovery interval (90 days for male, 120 days for female). Once saved, this cannot be changed.'}
+        </p>
+        <form onSubmit={handleGenderSave} className="space-y-4">
+          <div className="flex flex-wrap gap-2">
+            {[
+              { value: 'male', label: 'Male' },
+              { value: 'female', label: 'Female' },
+              { value: 'other', label: 'Other' }
+            ].map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                disabled={isGenderLocked || savingGender}
+                onClick={() => {
+                  if (isGenderLocked) return;
+                  setGender(opt.value);
+                  setGenderSaved(false);
+                  setGenderError('');
+                }}
+                className={`px-4 py-2 rounded-lg text-sm font-medium border transition-colors ${
+                  gender === opt.value
+                    ? 'bg-[#ef4444] text-white border-[#ef4444]'
+                    : 'bg-[var(--background)] text-[var(--text-primary)] border-[var(--border-color)] hover:border-[#ef4444]/60'
+                } ${isGenderLocked ? 'opacity-70 cursor-not-allowed' : ''}`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            {!isGenderLocked && (
+              <button
+                type="submit"
+                disabled={!gender || savingGender}
+                className="px-4 py-2 bg-[#ef4444] text-white text-sm font-medium rounded-lg hover:bg-[#ef4444]/90 disabled:opacity-50"
+              >
+                {savingGender ? 'Saving...' : 'Save'}
+              </button>
+            )}
+            <span className="text-xs text-[var(--text-secondary)]">
+              Current recovery interval: {settings.eligibility_days || 120} days
+            </span>
+            {genderSaved && (
+              <span className="text-xs font-medium text-green-600">Saved and locked</span>
+            )}
+            {genderError && (
+              <span className="text-xs font-medium text-red-600">{genderError}</span>
+            )}
+          </div>
+        </form>
+      </div>
 
       <div className="bg-[var(--card-background)] p-6 rounded-lg border border-[var(--border-color)]">
         <h3 className="text-lg font-semibold text-[var(--text-primary)] mb-4">Critical Service Availability</h3>

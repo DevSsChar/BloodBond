@@ -1,13 +1,12 @@
 import { NextResponse } from "next/server";
 import connectDB from "@/db/connectDB.mjs";
 import Donation from "@/models/Donation.js";
-import User from "@/models/user.js";
-import Donor from "@/models/Doner.js";
 import { authenticateRole } from "@/lib/roleAuth.js";
+import { recordCompletedDonation } from "@/lib/donations.js";
 
 export async function POST(req) {
-  // Protect route - only donors and blood banks can create donations
-  const auth = await authenticateRole(req, ['user', 'bloodbank_admin']);
+  // Protect route - only blood bank admins can record completed donations
+  const auth = await authenticateRole(req, ['bloodbank_admin']);
   if (!auth.success) {
     return NextResponse.json(
       { error: auth.error },
@@ -19,62 +18,57 @@ export async function POST(req) {
 
   try {
     const body = await req.json();
-    const { donor_id, bloodbank_id, blood_type, units_donated } = body;
+    const {
+      donor_id,
+      bloodbank_id,
+      blood_type,
+      units_donated = 1,
+      donated_at = null,
+      add_to_inventory = false,
+      expiry_date = null
+    } = body;
 
-    // Validate required fields
-    if (!donor_id || !bloodbank_id || !blood_type || !units_donated) {
+    if (!donor_id) {
       return NextResponse.json(
-        { error: "Missing required fields" },
+        { error: "donor_id is required" },
         { status: 400 }
       );
     }
 
-    // Validate units donated is a positive number
-    if (units_donated <= 0) {
+    if (Number(units_donated) <= 0) {
       return NextResponse.json(
         { error: "Units donated must be a positive number" },
         { status: 400 }
       );
     }
 
-    // Verify user exists
-    const user = await User.findById(donor_id);
-    if (!user) {
-      return NextResponse.json(
-        { error: "Donor not found" },
-        { status: 404 }
-      );
-    }
-
-    // Create new donation record
-    const newDonation = await Donation.create({
-      donor_id,
-      bloodbank_id,
-      blood_type,
-      units_donated,
-      donation_date: new Date()
+    const result = await recordCompletedDonation({
+      donorUserId: donor_id,
+      bloodbankId: bloodbank_id || null,
+      bloodbankUserId: auth.userId,
+      bloodType: blood_type || null,
+      unitsDonated: Number(units_donated),
+      donatedAt: donated_at,
+      recordedByUserId: auth.userId,
+      source: "walk_in",
+      addToInventory: Boolean(add_to_inventory),
+      inventoryExpiryDate: expiry_date
     });
 
-    // Update donor's total donations count if donor profile exists
-    try {
-      await Donor.findOneAndUpdate(
-        { user_id: donor_id },
-        { $inc: { total_donations: 1 } }
-      );
-    } catch (error) {
-      // Continue even if donor profile update fails
-      console.error("Error updating donor profile:", error);
-    }
-
     return NextResponse.json(
-      { message: "Donation recorded successfully", donation: newDonation },
+      {
+        message: "Donation recorded successfully and thank-you email scheduled",
+        donation: result.donation,
+        scheduledEmailsCount: result.scheduledEmailsCount,
+        nextEligibleAt: result.nextEligibleAt
+      },
       { status: 201 }
     );
   } catch (error) {
     console.error("Donation registration error:", error);
     return NextResponse.json(
-      { error: "Failed to register donation" },
-      { status: 500 }
+      { error: error.message || "Failed to register donation" },
+      { status: error.statusCode || 500 }
     );
   }
 }

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
+import { getServerSession } from 'next-auth/next';
+import { authOptions } from '@/app/api/auth-config.js';
 import DonorContactRequest from '@/models/DonorContactRequest';
 import User from '@/models/user';
 import Doner from '@/models/Doner';
@@ -8,7 +9,7 @@ import connectDB from '@/db/connectDB';
 export async function PATCH(request) {
   try {
     await connectDB();
-    const session = await getServerSession();
+    const session = await getServerSession(authOptions);
     
     if (!session?.user?.email) {
       return NextResponse.json(
@@ -60,6 +61,8 @@ export async function PATCH(request) {
 
     contactRequest.status = action === 'accept' ? 'accepted' : 'rejected';
     contactRequest.responseDate = new Date();
+    // Clear TTL expiration once responded so accepted/rejected records are preserved for audit
+    contactRequest.expiresAt = null;
     
     await contactRequest.save();
 
