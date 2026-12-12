@@ -9,7 +9,8 @@
     "build": "next build --turbopack",
     "start": "next start",
     "lint": "eslint",
-    "check:freshness": "node --experimental-default-type=module lib/stockFreshness.selfcheck.js"
+    "check:freshness": "node --experimental-default-type=module lib/stockFreshness.selfcheck.js",
+    "check:donations": "node --experimental-default-type=module lib/donorEligibility.selfcheck.js"
   },
   "dependencies": {
     "@google/generative-ai": "^0.24.1",
@@ -24,6 +25,7 @@
     "mongoose": "^8.18.0",
     "next": "^15.5.2",
     "next-auth": "^4.24.11",
+    "nodemailer": "^6.10.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-toast": "^1.0.3",

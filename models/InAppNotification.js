@@ -4,7 +4,7 @@ const inAppNotificationSchema = new mongoose.Schema({
   user_id: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
   type: {
     type: String,
-    enum: ["birthday_reminder", "system"],
+    enum: ["birthday_reminder", "donation_thank_you", "eligibility_reminder", "system"],
     default: "system"
   },
   title: { type: String, required: true },

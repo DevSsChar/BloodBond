@@ -4,6 +4,7 @@ import DonorContactRequest from '@/models/DonorContactRequest';
 import User from '@/models/user';
 import Doner from '@/models/Doner';
 import connectDB from '@/db/connectDB';
+import { getCooldownStatus, cooldownMessage } from '@/lib/donorEligibility.js';
 
 export async function POST(request) {
   try {
@@ -34,6 +35,19 @@ export async function POST(request) {
       return NextResponse.json(
         { error: 'Donor not found' },
         { status: 404 }
+      );
+    }
+
+    // Enforce post-donation recovery period (90 days male / 120 days female & other)
+    const cooldown = getCooldownStatus(donor);
+    if (cooldown.inCooldown) {
+      return NextResponse.json(
+        {
+          error: cooldownMessage(cooldown),
+          code: 'DONOR_IN_COOLDOWN',
+          nextEligibleAt: cooldown.nextEligibleAt
+        },
+        { status: 409 }
       );
     }
 
@@ -115,7 +129,7 @@ export async function GET(request) {
       }
       
       // Get requests grouped by status
-      const [pendingRequests, acceptedRequests, rejectedRequests] = await Promise.all([
+      const [pendingRequests, acceptedRequests, rejectedRequests, completedRequests] = await Promise.all([
         DonorContactRequest.find({ donorId: donor._id, status: 'pending' })
           .populate('requesterId', 'name email')
           .sort({ createdAt: -1 }),
@@ -124,24 +138,29 @@ export async function GET(request) {
           .sort({ responseDate: -1 }),
         DonorContactRequest.find({ donorId: donor._id, status: 'rejected' })
           .populate('requesterId', 'name email')
-          .sort({ responseDate: -1 })
+          .sort({ responseDate: -1 }),
+        DonorContactRequest.find({ donorId: donor._id, status: 'completed' })
+          .populate('requesterId', 'name email')
+          .sort({ completedAt: -1 })
       ]);
       
       // Combine all requests for backward compatibility with requests array
       const allRequests = [
         ...pendingRequests,
         ...acceptedRequests,
+        ...completedRequests,
         ...rejectedRequests
       ].sort((a, b) => 
         // Sort by most recent date (created or responded)
-        new Date(b.responseDate || b.createdAt) - new Date(a.responseDate || a.createdAt)
+        new Date(b.completedAt || b.responseDate || b.createdAt) - new Date(a.completedAt || a.responseDate || a.createdAt)
       );
       
       return NextResponse.json({ 
         requests: allRequests,
         pendingRequests,
         acceptedRequests,
-        rejectedRequests
+        rejectedRequests,
+        completedRequests
       });
       
     } else if (donorId) {

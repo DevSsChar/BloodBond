@@ -138,7 +138,7 @@ const BloodRequestsPage = () => {
   const fetchDonorsForReplacement = async (bloodType) => {
     try {
       // Use API to fetch donors matching blood type
-      const response = await fetch(`/api/donors?bloodType=${encodeURIComponent(bloodType)}&criticalOnly=true&maxDistance=100`, {
+      const response = await fetch(`/api/donors?bloodType=${encodeURIComponent(bloodType)}&criticalOnly=true&eligibleOnly=true&maxDistance=100`, {
         credentials: 'include'
       });
       if (response.ok) {
@@ -180,6 +180,34 @@ const BloodRequestsPage = () => {
       }
     } catch (err) {
       error('Failed to confirm manual replacement');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleCompleteReplacement = async (contactRequestId, outcome) => {
+    if (!contactRequestId) return;
+    setActionLoading(true);
+    try {
+      const response = await fetch('/api/donor-contact-request/complete', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ requestId: contactRequestId, outcome })
+      });
+      const data = await response.json();
+      if (response.ok) {
+        success(
+          outcome === 'completed'
+            ? 'Replacement donation recorded and thank-you email scheduled.'
+            : 'Replacement donor marked as no show.'
+        );
+        fetchRequests();
+      } else {
+        error(data.error || 'Failed to update replacement status');
+      }
+    } catch (err) {
+      error('Failed to update replacement status');
     } finally {
       setActionLoading(false);
     }
@@ -381,14 +409,43 @@ const BloodRequestsPage = () => {
                       </div>
                     )}
 
-                    {request.status === 'accepted' && request.replacement_assignment_status === 'assigned' && request.replacement_donor_id && (
+                    {request.status === 'accepted' && (request.replacement_assignment_status === 'assigned' || request.replacement_assignment_status === 'completed' || request.replacement_assignment_status === 'no_show') && request.replacement_donor_id && (
                       <div className="mb-4 p-3 bg-green-50 border border-green-200 rounded">
-                        <p className="text-sm font-semibold text-green-800">✅ Replacement Donor Assigned</p>
+                        <p className="text-sm font-semibold text-green-800">
+                          {request.replacement_assignment_status === 'completed'
+                            ? '✅ Replacement Donation Completed'
+                            : request.replacement_assignment_status === 'no_show'
+                              ? '⚠️ Replacement Donor No Show'
+                              : '✅ Replacement Donor Assigned'}
+                        </p>
                         <div className="text-xs text-green-700 mt-1 space-y-1">
                           <p><strong>Name:</strong> {request.replacement_donor_id?.user_id?.name || request.replacement_donor_id?.name || 'N/A'}</p>
                           <p><strong>Email:</strong> {request.replacement_donor_id?.user_id?.email || request.replacement_donor_id?.email || 'N/A'}</p>
                           <p><strong>Phone:</strong> {request.replacement_donor_id?.user_id?.mobile_number || request.replacement_donor_id?.mobile_number || 'N/A'}</p>
+                          {request.replacement_completed_at && (
+                            <p><strong>Donated At:</strong> {formatDate(request.replacement_completed_at)}</p>
+                          )}
                         </div>
+                        {session?.user?.role === 'bloodbank_admin' &&
+                          request.replacement_assignment_status === 'assigned' &&
+                          request.replacement_contact_request_id && (
+                            <div className="flex gap-2 mt-3">
+                              <button
+                                onClick={() => handleCompleteReplacement(request.replacement_contact_request_id, 'completed')}
+                                disabled={actionLoading}
+                                className="bg-green-600 hover:bg-green-700 text-white px-3 py-1.5 rounded text-xs font-medium disabled:opacity-50"
+                              >
+                                Mark Replacement Donated
+                              </button>
+                              <button
+                                onClick={() => handleCompleteReplacement(request.replacement_contact_request_id, 'no_show')}
+                                disabled={actionLoading}
+                                className="bg-orange-100 hover:bg-orange-200 text-orange-800 px-3 py-1.5 rounded text-xs font-medium disabled:opacity-50"
+                              >
+                                No Show
+                              </button>
+                            </div>
+                          )}
                       </div>
                     )}
 

@@ -43,6 +43,13 @@ const ViewDonors = () => {
     urgencyLevel: 'Medium',
     message: ''
   });
+  const [showDonationModal, setShowDonationModal] = useState(false);
+  const [donationTarget, setDonationTarget] = useState(null); // { donor, contactRequestId? }
+  const [donationForm, setDonationForm] = useState({
+    unitsDonated: 1,
+    addToInventory: false,
+    expiryDate: ''
+  });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
   const [bloodBankLocation, setBloodBankLocation] = useState(null);
@@ -124,13 +131,113 @@ const ViewDonors = () => {
       if (response.ok) {
         const data = await response.json();
         const requestMap = {};
+        // API returns requests sorted newest-first; keep the most recent request per donor
         data.requests?.forEach(req => {
-          requestMap[req.donorId._id || req.donorId] = req;
+          const donorKey = req.donorId?._id || req.donorId;
+          if (donorKey && !requestMap[donorKey]) {
+            requestMap[donorKey] = req;
+          }
         });
         setContactRequests(requestMap);
       }
     } catch (error) {
       console.error('Error fetching contact requests:', error);
+    }
+  };
+
+  const openDonationModal = (donor, contactRequest = null) => {
+    const defaultExpiry = new Date(Date.now() + 35 * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .split('T')[0];
+    setDonationTarget({ donor, contactRequest });
+    setDonationForm({
+      unitsDonated: 1,
+      addToInventory: false,
+      expiryDate: defaultExpiry
+    });
+    setShowDonationModal(true);
+  };
+
+  const submitRecordDonation = async () => {
+    if (!donationTarget?.donor) return;
+    if (donationForm.addToInventory && !donationForm.expiryDate) {
+      alert('Please select an expiry date to add the unit to inventory.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const { donor, contactRequest } = donationTarget;
+      let response;
+
+      if (contactRequest?._id) {
+        response = await fetch('/api/donor-contact-request/complete', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            requestId: contactRequest._id,
+            outcome: 'completed',
+            unitsDonated: Number(donationForm.unitsDonated) || 1,
+            addToInventory: donationForm.addToInventory,
+            expiryDate: donationForm.addToInventory ? donationForm.expiryDate : null
+          })
+        });
+      } else {
+        response = await fetch('/api/donations', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            donor_id: donor.user_id || donor._id,
+            blood_type: donor.blood_type,
+            units_donated: Number(donationForm.unitsDonated) || 1,
+            add_to_inventory: donationForm.addToInventory,
+            expiry_date: donationForm.addToInventory ? donationForm.expiryDate : null
+          })
+        });
+      }
+
+      const data = await response.json();
+      if (!response.ok) {
+        alert(data.error || 'Failed to record donation');
+        return;
+      }
+
+      alert(
+        data.message ||
+          'Donation recorded! Thank-you email scheduled for 10 minutes from now.'
+      );
+      setShowDonationModal(false);
+      setDonationTarget(null);
+      await Promise.all([fetchDonors(), fetchContactRequests()]);
+    } catch (err) {
+      console.error('Error recording donation:', err);
+      alert('Error recording donation');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const markRequestNoShow = async (contactRequestId) => {
+    if (!contactRequestId) return;
+    if (!confirm('Mark this donor request as No Show?')) return;
+    setSubmitting(true);
+    try {
+      const response = await fetch('/api/donor-contact-request/complete', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestId: contactRequestId, outcome: 'no_show' })
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        alert(data.error || 'Failed to mark no show');
+        return;
+      }
+      await fetchContactRequests();
+    } catch (err) {
+      console.error('Error marking no show:', err);
+      alert('Error marking no show');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -184,25 +291,31 @@ const ViewDonors = () => {
     const statusConfig = {
       pending: { icon: Clock, color: 'text-yellow-600 bg-yellow-100', text: 'Pending' },
       accepted: { icon: CheckCircle, color: 'text-green-600 bg-green-100', text: 'Accepted' },
+      completed: { icon: CheckCircle, color: 'text-emerald-700 bg-emerald-100', text: 'Donated' },
+      no_show: { icon: XCircle, color: 'text-orange-700 bg-orange-100', text: 'No Show' },
       rejected: { icon: XCircle, color: 'text-red-600 bg-red-100', text: 'Rejected' },
       expired: { icon: AlertCircle, color: 'text-gray-600 bg-gray-100', text: 'Expired' }
     };
 
-    return statusConfig[request.status] || null;
+    return {
+      ...(statusConfig[request.status] || statusConfig.pending),
+      rawStatus: request.status,
+      request
+    };
   };
 
-  const getDonationStatus = (lastDonationDate) => {
-    const today = new Date();
-    const lastDonation = new Date(lastDonationDate);
-    const daysSinceLastDonation = Math.floor((today - lastDonation) / (1000 * 60 * 60 * 24));
-    
-    if (daysSinceLastDonation < 90) {
-      return { status: 'Recent', color: 'text-green-600 bg-green-100' };
-    } else if (daysSinceLastDonation < 180) {
-      return { status: 'Eligible', color: 'text-blue-600 bg-blue-100' };
-    } else {
-      return { status: 'Due', color: 'text-orange-600 bg-orange-100' };
+  const formatEligibleDate = (date) =>
+    date ? new Date(date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '';
+
+  // Driven by the server-computed cooldown (90 days male / 120 days female & other)
+  const getDonationStatus = (donor) => {
+    if (donor.in_cooldown) {
+      return { status: 'In recovery', color: 'text-orange-700 bg-orange-100' };
     }
+    if (!donor.has_donated_before) {
+      return { status: 'New donor', color: 'text-blue-600 bg-blue-100' };
+    }
+    return { status: 'Eligible', color: 'text-green-600 bg-green-100' };
   };
 
   const getDistanceColor = (distance) => {
@@ -423,7 +536,7 @@ const ViewDonors = () => {
           {/* Donors Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {filteredDonors.map(donor => {
-              const donationStatus = getDonationStatus(donor.last_donation_date);
+              const donationStatus = getDonationStatus(donor);
               const requestStatus = getRequestStatus(donor._id);
               const distanceColor = getDistanceColor(donor.distance);
               
@@ -484,8 +597,19 @@ const ViewDonors = () => {
                     
                     <div className="flex items-center space-x-2 text-sm text-[var(--text-secondary)]">
                       <Calendar className="h-4 w-4" />
-                      <span>Last donation: {new Date(donor.last_donation_date).toLocaleDateString()}</span>
+                      <span>
+                        Last donation:{' '}
+                        {donor.has_donated_before
+                          ? new Date(donor.last_donation_date).toLocaleString()
+                          : 'No donations yet'}
+                      </span>
                     </div>
+                    {donor.in_cooldown && (
+                      <div className="text-xs text-orange-700 bg-orange-50 border border-orange-200 rounded-lg px-3 py-2">
+                        Recovery period ({donor.eligibility_days} days): eligible again on{' '}
+                        <strong>{formatEligibleDate(donor.eligible_at)}</strong> ({donor.cooldown_days_remaining} day(s) left)
+                      </div>
+                    )}
                   </div>
 
                   <div className="mt-4 pt-4 border-t border-[var(--border-color)]">
@@ -502,20 +626,65 @@ const ViewDonors = () => {
                   </div>
 
                   <div className="mt-4 space-y-2">
-                    {requestStatus ? (
-                      <div className={`flex items-center justify-center space-x-2 py-2 px-4 rounded-lg ${requestStatus.color}`}>
-                        <requestStatus.icon className="h-4 w-4" />
-                        <span className="text-sm font-medium">{requestStatus.text}</span>
-                      </div>
+                    {requestStatus && (requestStatus.rawStatus === 'pending' || requestStatus.rawStatus === 'accepted') ? (
+                      <>
+                        <div className={`flex items-center justify-center space-x-2 py-2 px-4 rounded-lg ${requestStatus.color}`}>
+                          <requestStatus.icon className="h-4 w-4" />
+                          <span className="text-sm font-medium">{requestStatus.text}</span>
+                        </div>
+                        {requestStatus.rawStatus === 'accepted' && (
+                          <div className="flex gap-2">
+                            <button
+                              onClick={() => openDonationModal(donor, requestStatus.request)}
+                              disabled={submitting || donor.in_cooldown}
+                              title={donor.in_cooldown ? `Donor in recovery until ${formatEligibleDate(donor.eligible_at)}` : undefined}
+                              className="flex-1 bg-green-600 text-white py-2 px-3 rounded-lg hover:bg-green-700 transition-colors text-xs font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                              Mark Donated
+                            </button>
+                            <button
+                              onClick={() => markRequestNoShow(requestStatus.request._id)}
+                              disabled={submitting}
+                              className="bg-orange-100 text-orange-700 py-2 px-3 rounded-lg hover:bg-orange-200 transition-colors text-xs font-medium disabled:opacity-50"
+                            >
+                              No Show
+                            </button>
+                          </div>
+                        )}
+                      </>
                     ) : (
-                      <button
-                        onClick={() => handleContactDonor(donor)}
-                        disabled={donor.status !== 'Active'}
-                        className="w-full bg-[#ef4444] text-white py-2 px-4 rounded-lg hover:bg-[#ef4444]/90 transition-colors text-sm flex items-center justify-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                      >
-                        <MessageCircle className="h-4 w-4" />
-                        <span>Contact Donor</span>
-                      </button>
+                      <>
+                        {requestStatus && (
+                          <div className={`flex items-center justify-center space-x-2 py-1.5 px-3 rounded-lg ${requestStatus.color}`}>
+                            <requestStatus.icon className="h-3.5 w-3.5" />
+                            <span className="text-xs font-medium">
+                              Last request: {requestStatus.text}
+                              {requestStatus.request?.completedAt
+                                ? ` (${new Date(requestStatus.request.completedAt).toLocaleString()})`
+                                : ''}
+                            </span>
+                          </div>
+                        )}
+                        <div className="flex gap-2">
+                          <button
+                            onClick={() => handleContactDonor(donor)}
+                            disabled={donor.status !== 'Active' || donor.in_cooldown}
+                            title={donor.in_cooldown ? `Donor in recovery until ${formatEligibleDate(donor.eligible_at)}` : undefined}
+                            className="flex-1 bg-[#ef4444] text-white py-2 px-3 rounded-lg hover:bg-[#ef4444]/90 transition-colors text-sm flex items-center justify-center space-x-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
+                          >
+                            <MessageCircle className="h-4 w-4" />
+                            <span>Contact Donor</span>
+                          </button>
+                          <button
+                            onClick={() => openDonationModal(donor, null)}
+                            disabled={submitting || donor.in_cooldown}
+                            className="bg-green-600 text-white py-2 px-3 rounded-lg hover:bg-green-700 transition-colors text-xs font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+                            title={donor.in_cooldown ? `Donor in recovery until ${formatEligibleDate(donor.eligible_at)}` : 'Record a walk-in donation'}
+                          >
+                            Record Walk-in
+                          </button>
+                        </div>
+                      </>
                     )}
                   </div>
                 </div>
@@ -632,6 +801,84 @@ const ViewDonors = () => {
                   className="flex-1 bg-[#ef4444] text-white py-2 px-4 rounded-lg hover:bg-[#ef4444]/90 transition-colors disabled:opacity-50"
                 >
                   {submitting ? 'Sending...' : 'Send Request'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Record Donation Modal (Direct Request / Walk-in) */}
+        {showDonationModal && donationTarget?.donor && (
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+            <div className="bg-[var(--card-background)] rounded-lg p-6 w-full max-w-md">
+              <h3 className="text-xl font-bold text-[var(--text-primary)] mb-2">
+                {donationTarget.contactRequest ? 'Confirm Donor Attendance & Donation' : 'Record Walk-in Donation'}
+              </h3>
+              <p className="text-sm text-[var(--text-secondary)] mb-4">
+                Donor: <strong>{donationTarget.donor.name}</strong> ({donationTarget.donor.blood_type})
+              </p>
+
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-sm font-medium text-[var(--text-primary)] mb-1">
+                    Units Donated
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="5"
+                    value={donationForm.unitsDonated}
+                    onChange={(e) => setDonationForm({ ...donationForm, unitsDonated: e.target.value })}
+                    className="w-full p-2 border border-[var(--border-color)] rounded-lg bg-[var(--background)] text-[var(--text-primary)]"
+                  />
+                </div>
+
+                <label className="flex items-center space-x-2 text-sm text-[var(--text-primary)]">
+                  <input
+                    type="checkbox"
+                    checked={donationForm.addToInventory}
+                    onChange={(e) => setDonationForm({ ...donationForm, addToInventory: e.target.checked })}
+                    className="h-4 w-4"
+                  />
+                  <span>Also add donated unit(s) to blood bank inventory</span>
+                </label>
+
+                {donationForm.addToInventory && (
+                  <div>
+                    <label className="block text-sm font-medium text-[var(--text-primary)] mb-1">
+                      Inventory Expiry Date
+                    </label>
+                    <input
+                      type="date"
+                      value={donationForm.expiryDate}
+                      onChange={(e) => setDonationForm({ ...donationForm, expiryDate: e.target.value })}
+                      className="w-full p-2 border border-[var(--border-color)] rounded-lg bg-[var(--background)] text-[var(--text-primary)]"
+                    />
+                  </div>
+                )}
+
+                <p className="text-xs text-[var(--text-secondary)]">
+                  Recording this donation logs the exact date &amp; time, updates donor eligibility (90/120 days), and schedules a thank-you email in 10 minutes.
+                </p>
+              </div>
+
+              <div className="flex space-x-3 mt-6">
+                <button
+                  onClick={() => {
+                    setShowDonationModal(false);
+                    setDonationTarget(null);
+                  }}
+                  className="flex-1 bg-[var(--background)] border border-[var(--border-color)] text-[var(--text-primary)] py-2 px-4 rounded-lg hover:bg-[var(--card-background)] transition-colors"
+                  disabled={submitting}
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={submitRecordDonation}
+                  disabled={submitting}
+                  className="flex-1 bg-green-600 text-white py-2 px-4 rounded-lg hover:bg-green-700 transition-colors disabled:opacity-50"
+                >
+                  {submitting ? 'Saving...' : 'Confirm Donated'}
                 </button>
               </div>
             </div>

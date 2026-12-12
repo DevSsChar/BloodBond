@@ -6,6 +6,7 @@ import BloodBank from "@/models/BloodBank.js";
 import BloodInventory from "@/models/BloodInventory.js";
 import Doner from "@/models/Doner.js";
 import DonorContactRequest from "@/models/DonorContactRequest.js";
+import { getCooldownStatus, cooldownMessage } from "@/lib/donorEligibility.js";
 import InAppNotification from "@/models/InAppNotification.js";
 import { getToken } from "next-auth/jwt";
 import { getFeatureFlags } from "@/lib/featureFlags.js";
@@ -62,7 +63,8 @@ async function assignReplacementDonor({ request, bloodBank, requesterId, remaini
     donorQuery.is_critical_ready = true;
   }
 
-  let donors = await Doner.find(donorQuery).populate("user_id", "name email");
+  let donors = (await Doner.find(donorQuery).populate("user_id", "name email"))
+    .filter((donor) => !getCooldownStatus(donor).inCooldown);
 
   if (remainingUnits > DIRE_SHORTAGE_THRESHOLD) {
     donors = donors.sort((a, b) => {
@@ -440,6 +442,18 @@ export async function PUT(req) {
             return NextResponse.json(
               { error: "Selected donor not found. Please choose another donor." },
               { status: 400 }
+            );
+          }
+
+          const donorCooldown = getCooldownStatus(donor);
+          if (donorCooldown.inCooldown) {
+            return NextResponse.json(
+              {
+                error: cooldownMessage(donorCooldown, "The selected donor") + " Please choose another donor.",
+                code: "DONOR_IN_COOLDOWN",
+                nextEligibleAt: donorCooldown.nextEligibleAt
+              },
+              { status: 409 }
             );
           }
 

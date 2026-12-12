@@ -4,6 +4,7 @@ import DonationDrive from "@/models/DonationDrive.js";
 import Donor from "@/models/Doner.js";
 import DriveRegistration from "@/models/DriveRegistration.js";
 import { authenticateRole } from "@/lib/roleAuth.js";
+import { getCooldownStatus, formatAuditDateTime } from "@/lib/donorEligibility.js";
 
 // Register for a donation drive
 export async function POST(req) {
@@ -51,6 +52,20 @@ export async function POST(req) {
       return NextResponse.json(
         { error: "Donor profile not found. Please complete your profile first." },
         { status: 404 }
+      );
+    }
+
+    // The donor must be out of the recovery period by the day of the drive
+    // (registering for a drive that falls after the eligible date is allowed).
+    const cooldown = getCooldownStatus(donor, drive.date);
+    if (cooldown.inCooldown) {
+      return NextResponse.json(
+        {
+          error: `You will still be in the post-donation recovery period on the drive date. You are eligible again on ${formatAuditDateTime(cooldown.nextEligibleAt)}; please register for a drive on or after that date.`,
+          code: "DONOR_IN_COOLDOWN",
+          nextEligibleAt: cooldown.nextEligibleAt
+        },
+        { status: 409 }
       );
     }
 

@@ -1,14 +1,16 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
+import { getServerSession } from 'next-auth/next';
+import { authOptions } from '@/app/api/auth-config.js';
 import DonorContactRequest from '@/models/DonorContactRequest';
 import User from '@/models/user';
 import Doner from '@/models/Doner';
 import connectDB from '@/db/connectDB';
+import { getCooldownStatus, cooldownMessage } from '@/lib/donorEligibility.js';
 
 export async function PATCH(request) {
   try {
     await connectDB();
-    const session = await getServerSession();
+    const session = await getServerSession(authOptions);
     
     if (!session?.user?.email) {
       return NextResponse.json(
@@ -44,6 +46,21 @@ export async function PATCH(request) {
       );
     }
 
+    // A donor in the recovery period cannot accept new donation requests (declining is always allowed)
+    if (action === 'accept') {
+      const cooldown = getCooldownStatus(donor);
+      if (cooldown.inCooldown) {
+        return NextResponse.json(
+          {
+            error: cooldownMessage(cooldown, 'You', 'are'),
+            code: 'DONOR_IN_COOLDOWN',
+            nextEligibleAt: cooldown.nextEligibleAt
+          },
+          { status: 409 }
+        );
+      }
+    }
+
     // Find and update the request
     const contactRequest = await DonorContactRequest.findOne({
       _id: requestId,
@@ -60,6 +77,8 @@ export async function PATCH(request) {
 
     contactRequest.status = action === 'accept' ? 'accepted' : 'rejected';
     contactRequest.responseDate = new Date();
+    // Clear TTL expiration once responded so accepted/rejected records are preserved for audit
+    contactRequest.expiresAt = null;
     
     await contactRequest.save();
 

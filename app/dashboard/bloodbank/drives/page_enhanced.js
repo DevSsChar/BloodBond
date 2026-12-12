@@ -189,8 +189,12 @@ export default function BloodbankDrives() {
       });
 
       if (response.ok) {
+        const data = await response.json();
         await fetchDriveDetails(driveId);
         await fetchDrives(); // Refresh to update statistics
+        if (status === 'attended') {
+          alert(data.message || 'Donor marked attended, donation recorded, and thank-you email scheduled (+10 min).');
+        }
       }
     } catch (error) {
       console.error('Error updating registration status:', error);
@@ -781,7 +785,8 @@ export default function BloodbankDrives() {
                                   )}
                                 </div>
                                 <p className="text-xs text-[var(--text-secondary)] mt-1">
-                                  Registered: {new Date(registration.registration_date).toLocaleDateString()}
+                                  Registered: {new Date(registration.registration_date).toLocaleString()}
+                                  {registration.attendance_date ? ` · Attended: ${new Date(registration.attendance_date).toLocaleString()}` : ''}
                                 </p>
                               </div>
                             </div>
