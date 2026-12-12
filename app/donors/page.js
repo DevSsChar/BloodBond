@@ -304,18 +304,18 @@ const ViewDonors = () => {
     };
   };
 
-  const getDonationStatus = (lastDonationDate) => {
-    const today = new Date();
-    const lastDonation = new Date(lastDonationDate);
-    const daysSinceLastDonation = Math.floor((today - lastDonation) / (1000 * 60 * 60 * 24));
-    
-    if (daysSinceLastDonation < 90) {
-      return { status: 'Recent', color: 'text-green-600 bg-green-100' };
-    } else if (daysSinceLastDonation < 180) {
-      return { status: 'Eligible', color: 'text-blue-600 bg-blue-100' };
-    } else {
-      return { status: 'Due', color: 'text-orange-600 bg-orange-100' };
+  const formatEligibleDate = (date) =>
+    date ? new Date(date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '';
+
+  // Driven by the server-computed cooldown (90 days male / 120 days female & other)
+  const getDonationStatus = (donor) => {
+    if (donor.in_cooldown) {
+      return { status: 'In recovery', color: 'text-orange-700 bg-orange-100' };
     }
+    if (!donor.has_donated_before) {
+      return { status: 'New donor', color: 'text-blue-600 bg-blue-100' };
+    }
+    return { status: 'Eligible', color: 'text-green-600 bg-green-100' };
   };
 
   const getDistanceColor = (distance) => {
@@ -536,7 +536,7 @@ const ViewDonors = () => {
           {/* Donors Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {filteredDonors.map(donor => {
-              const donationStatus = getDonationStatus(donor.last_donation_date);
+              const donationStatus = getDonationStatus(donor);
               const requestStatus = getRequestStatus(donor._id);
               const distanceColor = getDistanceColor(donor.distance);
               
@@ -604,6 +604,12 @@ const ViewDonors = () => {
                           : 'No donations yet'}
                       </span>
                     </div>
+                    {donor.in_cooldown && (
+                      <div className="text-xs text-orange-700 bg-orange-50 border border-orange-200 rounded-lg px-3 py-2">
+                        Recovery period ({donor.eligibility_days} days): eligible again on{' '}
+                        <strong>{formatEligibleDate(donor.eligible_at)}</strong> ({donor.cooldown_days_remaining} day(s) left)
+                      </div>
+                    )}
                   </div>
 
                   <div className="mt-4 pt-4 border-t border-[var(--border-color)]">
@@ -630,8 +636,9 @@ const ViewDonors = () => {
                           <div className="flex gap-2">
                             <button
                               onClick={() => openDonationModal(donor, requestStatus.request)}
-                              disabled={submitting}
-                              className="flex-1 bg-green-600 text-white py-2 px-3 rounded-lg hover:bg-green-700 transition-colors text-xs font-medium disabled:opacity-50"
+                              disabled={submitting || donor.in_cooldown}
+                              title={donor.in_cooldown ? `Donor in recovery until ${formatEligibleDate(donor.eligible_at)}` : undefined}
+                              className="flex-1 bg-green-600 text-white py-2 px-3 rounded-lg hover:bg-green-700 transition-colors text-xs font-medium disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                               Mark Donated
                             </button>
@@ -661,7 +668,8 @@ const ViewDonors = () => {
                         <div className="flex gap-2">
                           <button
                             onClick={() => handleContactDonor(donor)}
-                            disabled={donor.status !== 'Active'}
+                            disabled={donor.status !== 'Active' || donor.in_cooldown}
+                            title={donor.in_cooldown ? `Donor in recovery until ${formatEligibleDate(donor.eligible_at)}` : undefined}
                             className="flex-1 bg-[#ef4444] text-white py-2 px-3 rounded-lg hover:bg-[#ef4444]/90 transition-colors text-sm flex items-center justify-center space-x-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             <MessageCircle className="h-4 w-4" />
@@ -669,9 +677,9 @@ const ViewDonors = () => {
                           </button>
                           <button
                             onClick={() => openDonationModal(donor, null)}
-                            disabled={submitting}
-                            className="bg-green-600 text-white py-2 px-3 rounded-lg hover:bg-green-700 transition-colors text-xs font-medium disabled:opacity-50"
-                            title="Record a walk-in donation"
+                            disabled={submitting || donor.in_cooldown}
+                            className="bg-green-600 text-white py-2 px-3 rounded-lg hover:bg-green-700 transition-colors text-xs font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+                            title={donor.in_cooldown ? `Donor in recovery until ${formatEligibleDate(donor.eligible_at)}` : 'Record a walk-in donation'}
                           >
                             Record Walk-in
                           </button>

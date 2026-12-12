@@ -4,6 +4,7 @@ import DonorContactRequest from '@/models/DonorContactRequest';
 import User from '@/models/user';
 import Doner from '@/models/Doner';
 import connectDB from '@/db/connectDB';
+import { getCooldownStatus, cooldownMessage } from '@/lib/donorEligibility.js';
 
 export async function POST(request) {
   try {
@@ -34,6 +35,19 @@ export async function POST(request) {
       return NextResponse.json(
         { error: 'Donor not found' },
         { status: 404 }
+      );
+    }
+
+    // Enforce post-donation recovery period (90 days male / 120 days female & other)
+    const cooldown = getCooldownStatus(donor);
+    if (cooldown.inCooldown) {
+      return NextResponse.json(
+        {
+          error: cooldownMessage(cooldown),
+          code: 'DONOR_IN_COOLDOWN',
+          nextEligibleAt: cooldown.nextEligibleAt
+        },
+        { status: 409 }
       );
     }
 

@@ -152,15 +152,8 @@ export async function PATCH(req, { params }) {
     const transitioningToAttended =
       status === 'attended' && existingRegistration.status !== 'attended';
 
-    existingRegistration.status = status;
-    if (status === 'attended' && !existingRegistration.attendance_date) {
-      existingRegistration.attendance_date = now;
-    }
-    await existingRegistration.save();
-
-    await existingRegistration.populate('donor_id', 'name email');
-    const [enriched] = await enrichRegistrationsWithDonorProfiles([existingRegistration]);
-
+    // Record the donation FIRST: if the donor is in their recovery period this throws (409)
+    // and the registration must not be left marked as attended.
     let donationResult = null;
     if (transitioningToAttended) {
       donationResult = await recordCompletedDonation({
@@ -173,6 +166,15 @@ export async function PATCH(req, { params }) {
         sourceId: existingRegistration._id
       });
     }
+
+    existingRegistration.status = status;
+    if (status === 'attended' && !existingRegistration.attendance_date) {
+      existingRegistration.attendance_date = now;
+    }
+    await existingRegistration.save();
+
+    await existingRegistration.populate('donor_id', 'name email');
+    const [enriched] = await enrichRegistrationsWithDonorProfiles([existingRegistration]);
 
     return NextResponse.json({
       success: true,
@@ -188,8 +190,11 @@ export async function PATCH(req, { params }) {
   } catch (error) {
     console.error("Error updating registration status:", error);
     return NextResponse.json(
-      { error: "Failed to update registration status" },
-      { status: 500 }
+      {
+        error: error.statusCode ? error.message : "Failed to update registration status",
+        ...(error.code === "DONOR_IN_COOLDOWN" && { code: error.code, nextEligibleAt: error.nextEligibleAt })
+      },
+      { status: error.statusCode || 500 }
     );
   }
 }

@@ -138,7 +138,7 @@ const BloodRequestsPage = () => {
   const fetchDonorsForReplacement = async (bloodType) => {
     try {
       // Use API to fetch donors matching blood type
-      const response = await fetch(`/api/donors?bloodType=${encodeURIComponent(bloodType)}&criticalOnly=true&maxDistance=100`, {
+      const response = await fetch(`/api/donors?bloodType=${encodeURIComponent(bloodType)}&criticalOnly=true&eligibleOnly=true&maxDistance=100`, {
         credentials: 'include'
       });
       if (response.ok) {

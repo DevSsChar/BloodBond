@@ -4,6 +4,7 @@ import Doner from "@/models/Doner.js";
 import User from "@/models/user.js";
 import BloodBank from "@/models/BloodBank.js";
 import { getServerSession } from "next-auth";
+import { getCooldownStatus, eligibilityGapDays } from "@/lib/donorEligibility.js";
 
 // Haversine formula to calculate distance between two coordinates
 function calculateDistance(lat1, lon1, lat2, lon2) {
@@ -82,6 +83,7 @@ export async function GET(req) {
     const bloodType = searchParams.get("bloodType");
     const status = searchParams.get("status");
     const search = searchParams.get("search");
+    const eligibleOnly = searchParams.get("eligibleOnly") === "true";
 
     console.log("Query params:", { maxDistance, criticalOnly, bloodType, status, search });
 
@@ -164,8 +166,14 @@ export async function GET(req) {
       filteredDonors.sort((a, b) => a.distance - b.distance);
     }
 
+    if (eligibleOnly) {
+      filteredDonors = filteredDonors.filter(donor => !getCooldownStatus(donor).inCooldown);
+    }
+
     // Transform data for frontend
-    const transformedDonors = filteredDonors.map(donor => ({
+    const transformedDonors = filteredDonors.map(donor => {
+      const cooldown = getCooldownStatus(donor);
+      return {
       _id: donor._id,
       user_id: donor.user_id?._id || null,
       name: donor.user_id?.name || 'Unknown',
@@ -184,8 +192,13 @@ export async function GET(req) {
       distance: donor.distance,
       coordinates: donor.current_location?.coordinates || null,
       created_at: donor.created_at,
-      updated_at: donor.updated_at
-    }));
+      updated_at: donor.updated_at,
+      eligibility_days: eligibilityGapDays(donor.gender),
+      in_cooldown: cooldown.inCooldown,
+      cooldown_days_remaining: cooldown.daysRemaining,
+      eligible_at: cooldown.nextEligibleAt
+      };
+    });
 
     console.log("Final transformed donors count:", transformedDonors.length);
 
