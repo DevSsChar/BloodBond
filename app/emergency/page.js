@@ -5,7 +5,9 @@ import { CheckCircle, Clock, Droplet, Heart, Loader, MapPin, Navigation, Phone, 
 import { useSession } from 'next-auth/react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import EmergencyVerification from '@/components/EmergencyVerification';
+import { normalizeEmail, normalizeIndianMobile } from '@/lib/validators';
 
 const EmergencyPage = () => {
   const { data: session, status } = useSession();
@@ -42,6 +44,20 @@ const EmergencyPage = () => {
   const [showSuccessModal, setShowSuccessModal] = useState(false);
   const [submittedRequestId, setSubmittedRequestId] = useState('');
   const [bloodCompatibilityInfo, setBloodCompatibilityInfo] = useState(null);
+
+  // Anonymous requests need phone verification + the doctor's slip (when the server enables it)
+  const [verifyEnabled, setVerifyEnabled] = useState(false);
+  const [verifyPayload, setVerifyPayload] = useState(null);
+  const [verifyKey, setVerifyKey] = useState(0);
+  const needsVerification = status === 'unauthenticated' && verifyEnabled;
+
+  useEffect(() => {
+    if (status !== 'unauthenticated') return;
+    fetch('/api/emergency/verify/config')
+      .then((r) => r.json())
+      .then((d) => setVerifyEnabled(Boolean(d.enabled)))
+      .catch(() => setVerifyEnabled(false));
+  }, [status]);
 
   // Note: Emergency page accessible to all users (logged in or not)
   // No authentication redirect for emergency situations
@@ -165,6 +181,20 @@ const EmergencyPage = () => {
       return;
     }
 
+    if (!normalizeIndianMobile(formData.contactNumber)) {
+      error('Enter a valid 10-digit mobile number (starting 6-9) for the patient contact');
+      return;
+    }
+    if (!session && !normalizeEmail(formData.requesterEmail)) {
+      error('Enter a valid email address');
+      return;
+    }
+
+    if (needsVerification && !verifyPayload) {
+      error('Verify your phone number and confirm the doctor\'s slip details first');
+      return;
+    }
+
     setSubmitting(true);
     try {
       const response = await fetch('/api/emergency/request', {
@@ -177,7 +207,8 @@ const EmergencyPage = () => {
           hospitalLocation: formData.hospitalLocation || (location.latitude && location.longitude ? `Current location (${location.latitude.toFixed(6)}, ${location.longitude.toFixed(6)})` : ''),
           selectedBloodBankId: selectedBloodBank._id,
           isLoggedIn: !!session,
-          userEmail: session?.user?.email || formData.requesterEmail
+          userEmail: session?.user?.email || formData.requesterEmail,
+          ...(needsVerification ? verifyPayload : {})
         })
       });
 
@@ -207,6 +238,8 @@ const EmergencyPage = () => {
         setSelectedBloodBank(null);
         setNearbyBloodBanks([]);
         setGeminiRecommendations('');
+        setVerifyPayload(null);
+        setVerifyKey((k) => k + 1);
       } else {
         error('Failed to submit request: ' + data.error);
       }
@@ -824,10 +857,14 @@ const EmergencyPage = () => {
               </div>
             )}
 
+            {needsVerification && (
+              <EmergencyVerification key={verifyKey} onChange={setVerifyPayload} />
+            )}
+
             <div className="flex flex-col sm:flex-row gap-4">
               <button 
                 type="submit"
-                disabled={!selectedBloodBank || submitting}
+                disabled={!selectedBloodBank || submitting || (needsVerification && !verifyPayload)}
                 className="flex-1 bg-[#ef4444] text-white py-3 px-6 rounded-lg font-semibold hover:bg-[#ef4444]/90 transition-colors flex items-center justify-center disabled:opacity-50"
               >
                 {submitting ? (

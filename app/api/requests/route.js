@@ -12,6 +12,7 @@ import { getToken } from "next-auth/jwt";
 import { getFeatureFlags } from "@/lib/featureFlags.js";
 import { syncUnitsReportedFromInventory } from "@/lib/bloodbankStock.js";
 import { enqueueInventoryNudge, enqueueStaleDemandIfNeeded } from "@/lib/inventoryNudge.js";
+import { purgeAfterFor } from "@/lib/emergencyPurge.js";
 
 const LOW_STOCK_THRESHOLD = Number(process.env.REPLACEMENT_LOW_STOCK_THRESHOLD || 5);
 const DIRE_SHORTAGE_THRESHOLD = Number(process.env.DIRE_SHORTAGE_THRESHOLD || 2);
@@ -313,7 +314,19 @@ export async function GET(req) {
       })
       .sort({ requested_date: -1 });
 
-    return NextResponse.json({ requests }, { status: 200 });
+    // Slip data is for the receiving blood bank only.
+    const visible = user.role === 'bloodbank_admin'
+      ? requests
+      : requests.map((r) => {
+          const o = r.toObject();
+          delete o.slip_data;
+          delete o.slip_id;
+          delete o.verification_id;
+          delete o.requester_verified_mobile;
+          return o;
+        });
+
+    return NextResponse.json({ requests: visible }, { status: 200 });
   } catch (error) {
     console.error("Error fetching blood requests:", error);
     return NextResponse.json(
@@ -396,6 +409,14 @@ export async function PUT(req) {
       return NextResponse.json(
         { error: "Not authorized to update status for this blood bank's requests" },
         { status: 403 }
+      );
+    }
+
+    // An accepted request is final: re-submitting it would deduct stock twice or reopen it.
+    if (request.status === "accepted") {
+      return NextResponse.json(
+        { error: "This request is already accepted and can no longer be edited" },
+        { status: 409 }
       );
     }
 
@@ -575,6 +596,11 @@ export async function PUT(req) {
       rejection_reason: status === "rejected" ? rejection_reason : null,
       shortage_reason: status === "shortage_pending" ? rejection_reason || "Stock is currently unavailable." : null
     };
+
+    // Slip-backed requests: personal data is purged 24h after the request is over.
+    if (request.slip_id && !request.pii_purged_at) {
+      updateData.purge_after = purgeAfterFor(status);
+    }
 
     if (status === "accepted") {
       updateData.inventory_checked_at = new Date();

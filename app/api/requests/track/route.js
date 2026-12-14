@@ -3,6 +3,7 @@ import connectDB from "@/db/connectDB.mjs";
 import BloodRequest from "@/models/BloodRequest.js";
 import User from "@/models/user.js";
 import BloodBank from "@/models/BloodBank.js";
+import "@/models/Doner.js"; // registers the "Donor" model used by populate(replacement_donor_id)
 import { getToken } from "next-auth/jwt";
 
 export async function GET(req) {
@@ -36,6 +37,7 @@ export async function GET(req) {
           { emergency_requester_email: user.email }
         ]
       })
+      .select('-slip_data -slip_id -verification_id -requester_verified_mobile')
       .populate('requested_by_user', 'name email mobile_number')
       .populate('requested_by_hospital', 'name email mobile_number')
       .populate('bloodbank_id', 'name address contact_number email')
@@ -87,7 +89,8 @@ export async function GET(req) {
         };
       }
       
-      const emergencyRequests = await BloodRequest.find(emergencyQuery);
+      const emergencyRequests = await BloodRequest.find(emergencyQuery)
+        .select('-slip_data -slip_id -verification_id -requester_verified_mobile');
       return NextResponse.json({ 
         requests: emergencyRequests,
         hasEmergencyRequests: emergencyRequests.length > 0
@@ -129,6 +132,7 @@ export async function GET(req) {
     if (searchByEmail) {
       // For email search, get all requests for that email
       const allRequests = await BloodRequest.find(query)
+        .select('-slip_data -slip_id -verification_id -requester_verified_mobile')
         .populate('requested_by_user', 'name email mobile_number')
         .populate('requested_by_hospital', 'name email mobile_number')
         .populate('bloodbank_id', 'name address contact_number email')
@@ -168,6 +172,7 @@ export async function GET(req) {
     } else {
       // For ID search, return single request
       const request = await BloodRequest.findOne(query)
+        .select('-slip_data -slip_id -verification_id -requester_verified_mobile')
         .populate('requested_by_user', 'name email mobile_number')
         .populate('requested_by_hospital', 'name email mobile_number')
         .populate('bloodbank_id', 'name address contact_number email')

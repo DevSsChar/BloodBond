@@ -3,6 +3,12 @@ import connectDB from "@/db/connectDB.mjs";
 import BloodRequest from "@/models/BloodRequest.js";
 import User from "@/models/user.js";
 import { getToken } from "next-auth/jwt";
+import EmergencySlip from "@/models/EmergencySlip.js";
+import PhoneVerification from "@/models/PhoneVerification.js";
+import { getFeatureFlags } from "@/lib/featureFlags.js";
+import { loadVerification } from "@/lib/emergencyVerification.js";
+import { sameSlipData, sanitizeSlipData } from "@/lib/slipSchema.js";
+import { normalizeEmail, normalizeIndianMobile } from "@/lib/validators.js";
 
 export async function POST(req) {
   try {
@@ -26,7 +32,11 @@ export async function POST(req) {
       userEmail,
       requesterName,
       requesterEmail,
-      relationToPatient
+      relationToPatient,
+      verificationId,
+      verificationSecret,
+      slipId,
+      slipData
     } = body;
 
     const derivedHospitalLocation = hospitalLocation || (
@@ -43,8 +53,20 @@ export async function POST(req) {
       );
     }
 
+    const contactMobile = normalizeIndianMobile(contactNumber);
+    if (!contactMobile) {
+      return NextResponse.json(
+        { error: "Enter a valid 10-digit Indian mobile number (starting 6-9) for the patient contact" },
+        { status: 400 }
+      );
+    }
+    const requesterEmailNormalized = isLoggedIn && token ? null : normalizeEmail(requesterEmail);
+    if (!(isLoggedIn && token) && !requesterEmailNormalized) {
+      return NextResponse.json({ error: "Enter a valid email address" }, { status: 400 });
+    }
+
     // Additional validation for non-logged-in users
-    if (!isLoggedIn && (!requesterName || !requesterEmail || !relationToPatient)) {
+    if (!(isLoggedIn && token) && (!requesterName || !requesterEmail || !relationToPatient)) {
       return NextResponse.json(
         { error: "Requester information is required for emergency access" },
         { status: 400 }
@@ -64,6 +86,38 @@ export async function POST(req) {
       }
     }
 
+    // Anonymous requests must prove phone ownership and attach a doctor's slip.
+    // Gate on the server-derived user, never on the client-supplied isLoggedIn flag.
+    const gated = getFeatureFlags().emergencyVerificationEnabled && !user;
+    let verification = null;
+    let slip = null;
+    let confirmedSlip = null;
+
+    if (gated) {
+      verification = await loadVerification(verificationId, verificationSecret);
+      if (!verification || verification.status !== "verified") {
+        return NextResponse.json({ error: "Verify your phone number before submitting" }, { status: 403 });
+      }
+      slip = await EmergencySlip.findOne({ _id: slipId, verification_id: verification._id, request_id: null });
+      if (!slip) {
+        return NextResponse.json({ error: "Upload the doctor's slip before submitting" }, { status: 400 });
+      }
+      const checked = sanitizeSlipData(slipData, { strict: true });
+      if (!checked.ok) {
+        return NextResponse.json({ error: `Slip details incomplete: ${checked.errors.join(", ")}` }, { status: 400 });
+      }
+      confirmedSlip = checked.data;
+
+      // Single-use: claim the verification atomically so it cannot back two requests.
+      const claimed = await PhoneVerification.findOneAndUpdate(
+        { _id: verification._id, status: "verified" },
+        { status: "consumed" }
+      );
+      if (!claimed) {
+        return NextResponse.json({ error: "This verification was already used" }, { status: 409 });
+      }
+    }
+
     // Create emergency blood request
     const emergencyRequestData = {
       bloodbank_id: selectedBloodBankId,
@@ -72,7 +126,7 @@ export async function POST(req) {
       request_type: "emergency",
       status: "pending",
       emergency_contact_name: patientName,
-      emergency_contact_mobile: contactNumber,
+      emergency_contact_mobile: contactMobile,
       emergency_details: emergencyDetails,
       hospital_location: derivedHospitalLocation,
       user_latitude: latitude,
@@ -85,18 +139,39 @@ export async function POST(req) {
     } else {
       // Store requester information for non-logged-in emergency requests
       emergencyRequestData.emergency_requester_name = requesterName;
-      emergencyRequestData.emergency_requester_email = requesterEmail;
+      emergencyRequestData.emergency_requester_email = requesterEmailNormalized;
       emergencyRequestData.relation_to_patient = relationToPatient;
       emergencyRequestData.requested_by_user = null; // No user reference
     }
 
-    const emergencyRequest = await BloodRequest.create(emergencyRequestData);
+    if (gated) {
+      emergencyRequestData.requester_verified_mobile = verification.verified_mobile;
+      emergencyRequestData.verification_id = verification._id;
+      emergencyRequestData.slip_id = slip._id;
+      emergencyRequestData.slip_data = confirmedSlip;
+      emergencyRequestData.slip_data_user_edited = !sameSlipData(confirmedSlip, slip.ocr_raw);
+    }
+
+    let emergencyRequest;
+    try {
+      emergencyRequest = await BloodRequest.create(emergencyRequestData);
+    } catch (createError) {
+      if (gated) await PhoneVerification.updateOne({ _id: verification._id }, { status: "verified" });
+      throw createError;
+    }
+
+    if (gated) {
+      // Slip now belongs to the request: stop the unattached-upload TTL.
+      await EmergencySlip.updateOne(
+        { _id: slip._id },
+        { $set: { request_id: emergencyRequest._id }, $unset: { expires_at: 1 } }
+      );
+    }
 
     return NextResponse.json({
       success: true,
       message: "Emergency blood request submitted successfully",
-      requestId: emergencyRequest._id,
-      data: emergencyRequest
+      requestId: emergencyRequest._id
     });
 
   } catch (error) {
