@@ -320,6 +320,7 @@ export async function GET(req) {
       : requests.map((r) => {
           const o = r.toObject();
           delete o.slip_data;
+          delete o.slip_flags;
           delete o.slip_id;
           delete o.verification_id;
           delete o.requester_verified_mobile;

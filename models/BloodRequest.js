@@ -43,7 +43,7 @@ const bloodRequestSchema = new mongoose.Schema({
   verification_id: { type: mongoose.Schema.Types.ObjectId, ref: "PhoneVerification", default: null },
   slip_id: { type: mongoose.Schema.Types.ObjectId, ref: "EmergencySlip", default: null },
   slip_data: { type: Object, default: null },
-  slip_data_user_edited: { type: Boolean, default: false },
+  slip_flags: { type: [String], default: [] },
   bb_verification_status: { type: String, enum: ["unverified", "call_verified", "failed"], default: "unverified" },
   purge_after: { type: Date, default: null },
   pii_purged_at: { type: Date, default: null }

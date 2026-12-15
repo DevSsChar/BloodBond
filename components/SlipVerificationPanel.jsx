@@ -14,6 +14,13 @@ const STATUS_LABEL = {
   failed: "Verification failed"
 };
 
+const FLAG_LABEL = {
+  possible_edit_or_template: "may be edited or a blank template",
+  not_a_requisition: "may not be a blood requisition",
+  hard_to_read: "is hard to read",
+  unchecked: "could not be checked automatically"
+};
+
 function PhoneRow({ label, value }) {
   if (!value) return null;
   return (
@@ -63,10 +70,12 @@ export default function SlipVerificationPanel({ request }) {
         <span className={status === "call_verified" ? "rounded bg-green-100 px-2 py-0.5 text-green-800" : status === "failed" ? "rounded bg-red-100 px-2 py-0.5 text-red-800" : ""}>
           {status === "call_verified" ? "✓ " : status === "failed" ? "✗ " : ""}{STATUS_LABEL[status]}
         </span>
-        {request.slip_data_user_edited && (
-          <span className="ml-2 rounded bg-yellow-100 px-2 py-0.5 text-xs font-medium text-yellow-800">Edited by requester after OCR</span>
-        )}
       </p>
+      {request.slip_flags?.length > 0 && (
+        <p className="mb-2 rounded bg-amber-100 px-2 py-1 text-xs font-medium text-amber-900">
+          Automatic check: the slip image {request.slip_flags.map((f) => FLAG_LABEL[f] || f).join("; ")}. Look at it carefully and verify by call.
+        </p>
+      )}
       <div className="grid gap-4 md:grid-cols-2">
         <div className="space-y-1">
           {ROWS.map(([label, key]) => data[key] != null && (
@@ -75,7 +84,7 @@ export default function SlipVerificationPanel({ request }) {
           <PhoneRow label="Doctor phone" value={data.doctor_phone} />
           <PhoneRow label="Hospital phone" value={data.hospital_phone} />
           <PhoneRow label="Requester (verified on Telegram)" value={request.requester_verified_mobile} />
-          <p className="pt-1 text-xs">Call the doctor or hospital on the number above before accepting.</p>
+          <p className="pt-1 text-xs">These details were entered by the requester. Check them against the slip image, and call the doctor or hospital on the number above before accepting.</p>
           <p className="text-sm font-semibold">
             Current status:{" "}
             <span className={status === "call_verified" ? "text-green-700" : status === "failed" ? "text-red-700" : "text-yellow-700"}>

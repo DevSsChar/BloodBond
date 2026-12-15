@@ -7,7 +7,7 @@ import EmergencySlip from "@/models/EmergencySlip.js";
 import PhoneVerification from "@/models/PhoneVerification.js";
 import { getFeatureFlags } from "@/lib/featureFlags.js";
 import { loadVerification } from "@/lib/emergencyVerification.js";
-import { sameSlipData, sanitizeSlipData } from "@/lib/slipSchema.js";
+import { sanitizeSlipData } from "@/lib/slipSchema.js";
 import { normalizeIndianMobile } from "@/lib/validators.js";
 import { rateLimited } from "@/lib/abuseGuard.js";
 
@@ -158,7 +158,7 @@ export async function POST(req) {
       emergencyRequestData.verification_id = verification._id;
       emergencyRequestData.slip_id = slip._id;
       emergencyRequestData.slip_data = confirmedSlip;
-      emergencyRequestData.slip_data_user_edited = !sameSlipData(confirmedSlip, slip.ocr_raw);
+      emergencyRequestData.slip_flags = slip.flags || [];
     }
 
     let emergencyRequest;

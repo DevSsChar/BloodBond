@@ -1,9 +1,10 @@
 "use client";
-import { CheckCircle, FileText, Loader, Send } from "lucide-react";
+import { CheckCircle, FileText, Loader, Mic, Send, Square } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { normalizeIndianMobile } from "@/lib/validators";
 
 const MAX_UPLOAD_BYTES = 950 * 1024;
+const MAX_RECORD_SECONDS = 30;
 
 const FIELDS = [
   ["doctor_name", "Doctor name"],
@@ -13,6 +14,7 @@ const FIELDS = [
   ["hospital_phone", "Hospital phone"],
   ["slip_date", "Slip date (YYYY-MM-DD)"]
 ];
+const EMPTY = Object.fromEntries(FIELDS.map(([key]) => [key, null]));
 
 // Resize + re-encode in the browser so the upload stays small and EXIF is dropped.
 async function compressImage(file) {
@@ -31,27 +33,44 @@ async function compressImage(file) {
 }
 
 /**
- * Phone verification (Telegram) + doctor slip upload/OCR/review for anonymous emergency requests.
+ * Phone verification (Telegram), slip photo upload (for the blood bank to see) and
+ * doctor/hospital details entered by voice or typing, for anonymous emergency requests.
  * Reports the data needed to submit via onChange(null | { verificationId, verificationSecret, slipId, slipData }).
  */
 export default function EmergencyVerification({ onChange, mobile }) {
-  const [phase, setPhase] = useState("idle"); // idle | waiting | verified | uploading | review
+  const [phase, setPhase] = useState("idle"); // idle | waiting | verified
   const [session, setSession] = useState(null); // { verificationId, secret, deepLink }
   const [maskedMobile, setMaskedMobile] = useState("");
   const [slipId, setSlipId] = useState("");
-  const [slipData, setSlipData] = useState(null);
+  const [uploading, setUploading] = useState(false);
+  const [slipData, setSlipData] = useState(EMPTY);
+  const [transcript, setTranscript] = useState("");
+  const [rec, setRec] = useState("idle"); // idle | recording | processing
+  const [secondsLeft, setSecondsLeft] = useState(MAX_RECORD_SECONDS);
   const [confirmed, setConfirmed] = useState(false);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [cooldown, setCooldown] = useState(0); // seconds left after a number mismatch
   const pollRef = useRef(null);
+  const recorderRef = useRef(null);
+  const streamRef = useRef(null);
+  const tickRef = useRef(null);
   const mobileValid = Boolean(normalizeIndianMobile(mobile));
 
   const stopPolling = () => {
     if (pollRef.current) clearInterval(pollRef.current);
     pollRef.current = null;
   };
-  useEffect(() => stopPolling, []);
+  const releaseMic = () => {
+    if (tickRef.current) clearInterval(tickRef.current);
+    tickRef.current = null;
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+  };
+  useEffect(() => () => {
+    stopPolling();
+    releaseMic();
+  }, []);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -65,16 +84,19 @@ export default function EmergencyVerification({ onChange, mobile }) {
     if (lastMobile.current === mobile) return;
     lastMobile.current = mobile;
     stopPolling();
+    releaseMic();
     setPhase("idle");
     setSession(null);
     setSlipId("");
-    setSlipData(null);
+    setSlipData(EMPTY);
+    setTranscript("");
+    setRec("idle");
     setConfirmed(false);
     setMessage("");
   }, [mobile]);
 
   const report = useCallback(() => {
-    if (phase === "review" && confirmed && slipId && slipData && session) {
+    if (phase === "verified" && confirmed && slipId && session) {
       onChange({ verificationId: session.verificationId, verificationSecret: session.secret, slipId, slipData });
     } else {
       onChange(null);
@@ -131,7 +153,7 @@ export default function EmergencyVerification({ onChange, mobile }) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file || !session) return;
-    setBusy(true);
+    setUploading(true);
     setMessage("");
     setConfirmed(false);
     try {
@@ -140,27 +162,82 @@ export default function EmergencyVerification({ onChange, mobile }) {
       form.append("slip", blob, "slip.jpg");
       form.append("verificationId", session.verificationId);
       form.append("secret", session.secret);
-      setPhase("uploading");
       const res = await fetch("/api/emergency/slip", { method: "POST", body: form });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not read the slip");
+      if (!res.ok) throw new Error(data.error || "Could not upload the slip");
       setSlipId(data.slipId);
-      setSlipData(data.extracted);
-      setPhase("review");
     } catch (err) {
-      setPhase("verified");
       setMessage(err.message);
     } finally {
-      setBusy(false);
+      setUploading(false);
     }
   };
 
-  const setField = (key, value, type) => {
+  const sendAudio = async (blob) => {
+    setRec("processing");
+    try {
+      const form = new FormData();
+      form.append("audio", blob, "voice");
+      form.append("verificationId", session.verificationId);
+      form.append("secret", session.secret);
+      const res = await fetch("/api/emergency/voice", { method: "POST", body: form });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not read the recording");
+      setTranscript(data.transcript || "");
+      // Only overwrite what was understood, so a second recording can add missing details.
+      setSlipData((prev) => {
+        const next = { ...prev };
+        for (const [key] of FIELDS) if (data.extracted?.[key] != null) next[key] = data.extracted[key];
+        return next;
+      });
+      setConfirmed(false);
+    } catch (err) {
+      setMessage(err.message);
+    } finally {
+      setRec("idle");
+    }
+  };
+
+  const startRecording = async () => {
+    setMessage("");
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setMessage("Voice input is not supported in this browser. Please type the details.");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+      const mimeType = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"].find((t) => MediaRecorder.isTypeSupported(t));
+      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+      const chunks = [];
+      recorder.ondataavailable = (ev) => ev.data.size && chunks.push(ev.data);
+      recorder.onstop = () => {
+        releaseMic();
+        sendAudio(new Blob(chunks, { type: recorder.mimeType || "audio/webm" }));
+      };
+      recorderRef.current = recorder;
+      recorder.start();
+      setRec("recording");
+      setSecondsLeft(MAX_RECORD_SECONDS);
+      tickRef.current = setInterval(() => {
+        setSecondsLeft((s) => {
+          if (s <= 1) recorderRef.current?.state === "recording" && recorderRef.current.stop();
+          return s - 1;
+        });
+      }, 1000);
+    } catch {
+      releaseMic();
+      setMessage("Microphone access was blocked. Please type the details instead.");
+    }
+  };
+
+  const stopRecording = () => {
+    if (recorderRef.current?.state === "recording") recorderRef.current.stop();
+  };
+
+  const setField = (key, value) => {
     setConfirmed(false);
-    setSlipData((prev) => ({
-      ...prev,
-      [key]: value === "" ? null : type === "number" ? Number(value) : value
-    }));
+    setSlipData((prev) => ({ ...prev, [key]: value === "" ? null : value }));
   };
 
   return (
@@ -188,48 +265,67 @@ export default function EmergencyVerification({ onChange, mobile }) {
         </div>
       )}
 
-      {phase !== "idle" && phase !== "waiting" && (
-        <p className="flex items-center gap-2 text-sm text-green-700">
-          <CheckCircle className="h-4 w-4" /> Phone verified {maskedMobile && `(${maskedMobile})`}
-        </p>
-      )}
+      {phase === "verified" && (
+        <>
+          <p className="flex items-center gap-2 text-sm text-green-700">
+            <CheckCircle className="h-4 w-4" /> Phone verified {maskedMobile && `(${maskedMobile})`}
+          </p>
 
-      {(phase === "verified" || phase === "uploading") && (
-        <div className="space-y-2">
-          <p className="text-sm">Step 2: upload a clear photo of the doctor&apos;s slip that asks for blood. We only read the doctor and hospital details from it.</p>
-          <label className="inline-flex cursor-pointer items-center gap-2 rounded bg-gray-800 px-4 py-2 text-white">
-            {phase === "uploading" ? <Loader className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}
-            {phase === "uploading" ? "Reading slip..." : "Upload slip photo"}
-            <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={handleFile} disabled={busy} />
-          </label>
-        </div>
-      )}
-
-      {phase === "review" && slipData && (
-        <div className="space-y-3">
-          <p className="text-sm">Step 3: check the doctor and hospital details we read from the slip. Fix anything that is wrong. At least the doctor name and one phone number are needed.</p>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {FIELDS.map(([key, label, type]) => (
-              <label key={key} className="text-sm">
-                {label}
-                <input
-                  type={type === "number" ? "number" : "text"}
-                  value={slipData[key] ?? ""}
-                  onChange={(e) => setField(key, e.target.value, type)}
-                  className="mt-1 w-full rounded border px-2 py-1"
-                />
-              </label>
-            ))}
+          <div className="space-y-2">
+            <p className="text-sm">Step 2: upload a clear photo of the doctor&apos;s slip. The blood bank will see it to verify your request.</p>
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded bg-gray-800 px-4 py-2 text-white">
+              {uploading ? <Loader className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}
+              {uploading ? "Uploading..." : slipId ? "Replace slip photo" : "Upload slip photo"}
+              <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={handleFile} disabled={uploading} />
+            </label>
+            {slipId && <p className="flex items-center gap-2 text-sm text-green-700"><CheckCircle className="h-4 w-4" /> Slip uploaded</p>}
           </div>
-          <label className="flex items-start gap-2 text-sm">
-            <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className="mt-1" />
-            I confirm these details match the doctor&apos;s slip. The blood bank will call the doctor or hospital to verify.
-          </label>
-          <label className="inline-block cursor-pointer text-sm text-blue-600 underline">
-            Upload a different photo
-            <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={handleFile} disabled={busy} />
-          </label>
-        </div>
+
+          {slipId && (
+            <div className="space-y-3">
+              <p className="text-sm">
+                Step 3: tell us the doctor and hospital details. Tap the microphone and speak in <strong>English, Hindi or Gujarati</strong>
+                {" "}(the language is detected automatically), or type them below. Say the doctor&apos;s name, registration number, phone,
+                hospital name, hospital phone and the date.
+              </p>
+              <div className="flex flex-wrap items-center gap-3">
+                {rec !== "recording" ? (
+                  <button type="button" onClick={startRecording} disabled={rec === "processing"}
+                    className="inline-flex items-center gap-2 rounded bg-blue-600 px-4 py-2 text-white disabled:opacity-50">
+                    {rec === "processing" ? <Loader className="h-4 w-4 animate-spin" /> : <Mic className="h-4 w-4" />}
+                    {rec === "processing" ? "Reading your voice..." : transcript ? "Record again" : "Speak the details"}
+                  </button>
+                ) : (
+                  <button type="button" onClick={stopRecording} className="inline-flex items-center gap-2 rounded bg-red-600 px-4 py-2 text-white">
+                    <Square className="h-4 w-4" /> Stop ({secondsLeft}s)
+                  </button>
+                )}
+                {rec === "recording" && <span className="text-sm text-red-500">Recording...</span>}
+              </div>
+              <p className="text-xs text-gray-500">Your voice is sent to OpenAI only to fill this form. It is not stored.</p>
+              {transcript && <p className="text-sm text-gray-400">We heard: &ldquo;{transcript}&rdquo;</p>}
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                {FIELDS.map(([key, label]) => (
+                  <label key={key} className="text-sm">
+                    {label}
+                    <input
+                      type="text"
+                      value={slipData[key] ?? ""}
+                      onChange={(e) => setField(key, e.target.value)}
+                      className="mt-1 w-full rounded border px-2 py-1"
+                    />
+                  </label>
+                ))}
+              </div>
+              <p className="text-xs text-gray-500">Check every field. At least the doctor name and one phone number are needed.</p>
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className="mt-1" />
+                I confirm these details match the doctor&apos;s slip. The blood bank will call the doctor or hospital to verify.
+              </label>
+            </div>
+          )}
+        </>
       )}
 
       {message && <p className="text-sm text-red-600">{message}</p>}
