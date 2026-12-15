@@ -1,6 +1,7 @@
 "use client";
 import { CheckCircle, FileText, Loader, Send } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { normalizeIndianMobile } from "@/lib/validators";
 
 const MAX_UPLOAD_BYTES = 950 * 1024;
 
@@ -33,7 +34,7 @@ async function compressImage(file) {
  * Phone verification (Telegram) + doctor slip upload/OCR/review for anonymous emergency requests.
  * Reports the data needed to submit via onChange(null | { verificationId, verificationSecret, slipId, slipData }).
  */
-export default function EmergencyVerification({ onChange }) {
+export default function EmergencyVerification({ onChange, mobile }) {
   const [phase, setPhase] = useState("idle"); // idle | waiting | verified | uploading | review
   const [session, setSession] = useState(null); // { verificationId, secret, deepLink }
   const [maskedMobile, setMaskedMobile] = useState("");
@@ -42,13 +43,35 @@ export default function EmergencyVerification({ onChange }) {
   const [confirmed, setConfirmed] = useState(false);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [cooldown, setCooldown] = useState(0); // seconds left after a number mismatch
   const pollRef = useRef(null);
+  const mobileValid = Boolean(normalizeIndianMobile(mobile));
 
   const stopPolling = () => {
     if (pollRef.current) clearInterval(pollRef.current);
     pollRef.current = null;
   };
   useEffect(() => stopPolling, []);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = setTimeout(() => setCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [cooldown]);
+
+  // The verified number must be the one typed on the form: changing it starts over.
+  const lastMobile = useRef(mobile);
+  useEffect(() => {
+    if (lastMobile.current === mobile) return;
+    lastMobile.current = mobile;
+    stopPolling();
+    setPhase("idle");
+    setSession(null);
+    setSlipId("");
+    setSlipData(null);
+    setConfirmed(false);
+    setMessage("");
+  }, [mobile]);
 
   const report = useCallback(() => {
     if (phase === "review" && confirmed && slipId && slipData && session) {
@@ -63,8 +86,13 @@ export default function EmergencyVerification({ onChange }) {
     setBusy(true);
     setMessage("");
     try {
-      const res = await fetch("/api/emergency/verify/start", { method: "POST" });
+      const res = await fetch("/api/emergency/verify/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mobile })
+      });
       const data = await res.json();
+      if (res.status === 429 && data.retryAfterSeconds) setCooldown(data.retryAfterSeconds);
       if (!res.ok) throw new Error(data.error || "Could not start verification");
       setSession({ verificationId: data.verificationId, secret: data.secret, deepLink: data.deepLink });
       setPhase("waiting");
@@ -78,6 +106,12 @@ export default function EmergencyVerification({ onChange }) {
             stopPolling();
             setMaskedMobile(s.maskedMobile || "");
             setPhase("verified");
+          } else if (s.status === "mismatch") {
+            stopPolling();
+            setPhase("idle");
+            setSession(null);
+            setCooldown(s.retryAfterSeconds || 120);
+            setMessage("The number you shared on Telegram does not match the number you entered. Please try again after the wait.");
           } else if (s.status === "expired" || s.status === "consumed") {
             stopPolling();
             setPhase("idle");
@@ -135,11 +169,15 @@ export default function EmergencyVerification({ onChange }) {
 
       {phase === "idle" && (
         <div className="space-y-2">
-          <p className="text-sm">Step 1: confirm your phone number through our Telegram bot.</p>
-          <button type="button" onClick={startVerification} disabled={busy}
+          <p className="text-sm">Step 1: enter your mobile number above, then confirm it through our Telegram bot. Share the same number there.</p>
+          <button type="button" onClick={startVerification} disabled={busy || !mobileValid || cooldown > 0}
             className="inline-flex items-center gap-2 rounded bg-blue-600 px-4 py-2 text-white disabled:opacity-50">
-            {busy ? <Loader className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Verify with Telegram
+            {busy ? <Loader className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+            {cooldown > 0
+              ? `Try again in ${Math.floor(cooldown / 60)}:${String(cooldown % 60).padStart(2, "0")}`
+              : "Verify with Telegram"}
           </button>
+          {!mobileValid && <p className="text-xs text-gray-500">Enter a valid 10-digit mobile number to continue.</p>}
         </div>
       )}
 

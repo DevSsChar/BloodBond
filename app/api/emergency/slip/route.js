@@ -2,12 +2,8 @@ import { NextResponse } from "next/server";
 import connectDB from "@/db/connectDB.mjs";
 import EmergencySlip from "@/models/EmergencySlip.js";
 import { getFeatureFlags } from "@/lib/featureFlags.js";
-import {
-  clientIp,
-  loadVerification,
-  MAX_OCR_ATTEMPTS,
-  rateLimit
-} from "@/lib/emergencyVerification.js";
+import { loadVerification, MAX_OCR_ATTEMPTS } from "@/lib/emergencyVerification.js";
+import { rateLimited } from "@/lib/abuseGuard.js";
 import { extractSlip, SlipOcrError } from "@/lib/slipOcr.js";
 
 const MAX_BYTES = 1024 * 1024;
@@ -25,8 +21,8 @@ export async function POST(req) {
     if (!getFeatureFlags().emergencyVerificationEnabled) {
       return NextResponse.json({ error: "Verification is not enabled" }, { status: 404 });
     }
-    if (!rateLimit(`slip:${clientIp(req)}`, 10, 10 * 60 * 1000)) {
-      return NextResponse.json({ error: "Too many uploads. Please wait a few minutes." }, { status: 429 });
+    if (await rateLimited(req, "slip", 6, 10 * 60 * 1000)) {
+      return NextResponse.json({ error: "Too many requests. Please try again later." }, { status: 429 });
     }
 
     const form = await req.formData();

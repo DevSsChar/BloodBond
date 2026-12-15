@@ -36,6 +36,7 @@ const bloodRequestSchema = new mongoose.Schema({
   // Fields for non-logged-in emergency requests
   emergency_requester_name: { type: String, default: null },
   emergency_requester_email: { type: String, default: null },
+  emergency_requester_phone: { type: String, default: null },
   relation_to_patient: { type: String, default: null },
   // Phone-verified + slip-backed emergency requests (purged 24h after the request is over)
   requester_verified_mobile: { type: String, default: null },
@@ -50,5 +51,8 @@ const bloodRequestSchema = new mongoose.Schema({
 
 bloodRequestSchema.index({ purge_after: 1, pii_purged_at: 1 });
 
-export default mongoose.models.BloodRequest || mongoose.model("BloodRequest", bloodRequestSchema);
+// Re-register so a schema edit takes effect on hot reload (otherwise new fields are silently dropped).
+if (mongoose.models.BloodRequest) delete mongoose.models.BloodRequest;
+
+export default mongoose.model("BloodRequest", bloodRequestSchema);
     

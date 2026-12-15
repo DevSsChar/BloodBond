@@ -8,7 +8,8 @@ import PhoneVerification from "@/models/PhoneVerification.js";
 import { getFeatureFlags } from "@/lib/featureFlags.js";
 import { loadVerification } from "@/lib/emergencyVerification.js";
 import { sameSlipData, sanitizeSlipData } from "@/lib/slipSchema.js";
-import { normalizeEmail, normalizeIndianMobile } from "@/lib/validators.js";
+import { normalizeIndianMobile } from "@/lib/validators.js";
+import { rateLimited } from "@/lib/abuseGuard.js";
 
 export async function POST(req) {
   try {
@@ -29,9 +30,8 @@ export async function POST(req) {
       longitude,
       selectedBloodBankId,
       isLoggedIn,
-      userEmail,
       requesterName,
-      requesterEmail,
+      requesterPhone,
       relationToPatient,
       verificationId,
       verificationSecret,
@@ -60,13 +60,18 @@ export async function POST(req) {
         { status: 400 }
       );
     }
-    const requesterEmailNormalized = isLoggedIn && token ? null : normalizeEmail(requesterEmail);
-    if (!(isLoggedIn && token) && !requesterEmailNormalized) {
-      return NextResponse.json({ error: "Enter a valid email address" }, { status: 400 });
+    const requesterPhoneNormalized = isLoggedIn && token ? null : normalizeIndianMobile(requesterPhone);
+    if (!(isLoggedIn && token) && !requesterPhoneNormalized) {
+      return NextResponse.json({ error: "Enter your own valid 10-digit Indian mobile number (starting 6-9)" }, { status: 400 });
+    }
+
+    // Anonymous submissions: 3 per hour per IP.
+    if (!(isLoggedIn && token) && await rateLimited(req, "emergency-submit", 3, 60 * 60 * 1000)) {
+      return NextResponse.json({ error: "Too many requests. Please try again later." }, { status: 429 });
     }
 
     // Additional validation for non-logged-in users
-    if (!(isLoggedIn && token) && (!requesterName || !requesterEmail || !relationToPatient)) {
+    if (!(isLoggedIn && token) && (!requesterName || !requesterPhone || !relationToPatient)) {
       return NextResponse.json(
         { error: "Requester information is required for emergency access" },
         { status: 400 }
@@ -97,6 +102,10 @@ export async function POST(req) {
       verification = await loadVerification(verificationId, verificationSecret);
       if (!verification || verification.status !== "verified") {
         return NextResponse.json({ error: "Verify your phone number before submitting" }, { status: 403 });
+      }
+      // The number typed on the form must be the one Telegram verified.
+      if (verification.expected_mobile !== requesterPhoneNormalized) {
+        return NextResponse.json({ error: "The mobile number does not match the verified number" }, { status: 400 });
       }
       slip = await EmergencySlip.findOne({ _id: slipId, verification_id: verification._id, request_id: null });
       if (!slip) {
@@ -139,7 +148,7 @@ export async function POST(req) {
     } else {
       // Store requester information for non-logged-in emergency requests
       emergencyRequestData.emergency_requester_name = requesterName;
-      emergencyRequestData.emergency_requester_email = requesterEmailNormalized;
+      emergencyRequestData.emergency_requester_phone = requesterPhoneNormalized;
       emergencyRequestData.relation_to_patient = relationToPatient;
       emergencyRequestData.requested_by_user = null; // No user reference
     }

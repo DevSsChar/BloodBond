@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import EmergencyVerification from '@/components/EmergencyVerification';
-import { normalizeEmail, normalizeIndianMobile } from '@/lib/validators';
+import { normalizeIndianMobile } from '@/lib/validators';
 
 const EmergencyPage = () => {
   const { data: session, status } = useSession();
@@ -25,7 +25,7 @@ const EmergencyPage = () => {
     longitude: null,
     // Additional fields for non-logged-in users
     requesterName: '',
-    requesterEmail: '',
+    requesterPhone: '',
     relationToPatient: ''
   });
   
@@ -176,7 +176,7 @@ const EmergencyPage = () => {
     }
 
     // Validate additional fields for non-logged-in users
-    if (!session && (!formData.requesterName || !formData.requesterEmail || !formData.relationToPatient)) {
+    if (!session && (!formData.requesterName || !formData.requesterPhone || !formData.relationToPatient)) {
       error('Please fill all requester details');
       return;
     }
@@ -185,8 +185,8 @@ const EmergencyPage = () => {
       error('Enter a valid 10-digit mobile number (starting 6-9) for the patient contact');
       return;
     }
-    if (!session && !normalizeEmail(formData.requesterEmail)) {
-      error('Enter a valid email address');
+    if (!session && !normalizeIndianMobile(formData.requesterPhone)) {
+      error('Enter your own valid 10-digit mobile number (starting 6-9)');
       return;
     }
 
@@ -207,7 +207,6 @@ const EmergencyPage = () => {
           hospitalLocation: formData.hospitalLocation || (location.latitude && location.longitude ? `Current location (${location.latitude.toFixed(6)}, ${location.longitude.toFixed(6)})` : ''),
           selectedBloodBankId: selectedBloodBank._id,
           isLoggedIn: !!session,
-          userEmail: session?.user?.email || formData.requesterEmail,
           ...(needsVerification ? verifyPayload : {})
         })
       });
@@ -232,7 +231,7 @@ const EmergencyPage = () => {
           latitude: null,
           longitude: null,
           requesterName: '',
-          requesterEmail: '',
+          requesterPhone: '',
           relationToPatient: ''
         });
         setSelectedBloodBank(null);
@@ -396,16 +395,16 @@ const EmergencyPage = () => {
                   
                   <div>
                     <label className="block text-sm font-medium text-blue-800 dark:text-blue-200 mb-2">
-                      Your Email *
+                      Your Mobile Number *
                     </label>
                     <input 
-                      type="email" 
-                      name="requesterEmail"
-                      value={formData.requesterEmail}
+                      type="tel" 
+                      name="requesterPhone"
+                      value={formData.requesterPhone}
                       onChange={handleInputChange}
                       required
                       className="w-full px-4 py-3 rounded-lg border border-blue-300 dark:border-blue-600 bg-white dark:bg-blue-900/50 text-blue-900 dark:text-blue-100 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                      placeholder="Enter your email address"
+                      placeholder="Your 10-digit mobile (verified on Telegram)"
                     />
                   </div>
                   
@@ -858,7 +857,7 @@ const EmergencyPage = () => {
             )}
 
             {needsVerification && (
-              <EmergencyVerification key={verifyKey} onChange={setVerifyPayload} />
+              <EmergencyVerification key={verifyKey} mobile={formData.requesterPhone} onChange={setVerifyPayload} />
             )}
 
             <div className="flex flex-col sm:flex-row gap-4">
