@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { TriangleAlert, Building2, Clock, CheckCircle, XCircle, User, Phone, MapPin, Calendar, MessageSquare } from 'lucide-react';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import { useToast } from '@/context/ToastContext';
+import SlipVerificationPanel from '@/components/SlipVerificationPanel';
 
 const BloodRequestsPage = () => {
   const { data: session } = useSession();
@@ -395,6 +396,10 @@ const BloodRequestsPage = () => {
                         <p className="text-sm text-[var(--text-secondary)] mb-1">Emergency Details:</p>
                         <p className="text-[var(--text-primary)]">{request.emergency_details}</p>
                       </div>
+                    )}
+
+                    {request.slip_data && session?.user?.role === 'bloodbank_admin' && (
+                      <SlipVerificationPanel request={request} />
                     )}
 
                     {request.status === 'accepted' && request.bloodbank_id && session?.user?.role !== 'user' && (

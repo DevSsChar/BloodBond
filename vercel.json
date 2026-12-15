@@ -11,6 +11,10 @@
     {
       "path": "/api/cron/donation-emails",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/purge-emergency-data",
+      "schedule": "0 * * * *"
     }
   ]
 }

@@ -9,7 +9,8 @@ export async function POST(req) {
     if (!verifyWebhookSecret(req.headers.get("x-telegram-bot-api-secret-token"))) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    if (!getFeatureFlags().stockNudgesEnabled) {
+    const flags = getFeatureFlags();
+    if (!flags.stockNudgesEnabled && !flags.emergencyVerificationEnabled) {
       return NextResponse.json({ ok: true, skipped: true });
     }
     await connectDB();

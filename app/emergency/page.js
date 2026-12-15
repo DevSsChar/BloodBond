@@ -5,7 +5,9 @@ import { CheckCircle, Clock, Droplet, Heart, Loader, MapPin, Navigation, Phone, 
 import { useSession } from 'next-auth/react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import EmergencyVerification from '@/components/EmergencyVerification';
+import { normalizeIndianMobile } from '@/lib/validators';
 
 const EmergencyPage = () => {
   const { data: session, status } = useSession();
@@ -23,7 +25,7 @@ const EmergencyPage = () => {
     longitude: null,
     // Additional fields for non-logged-in users
     requesterName: '',
-    requesterEmail: '',
+    requesterPhone: '',
     relationToPatient: ''
   });
   
@@ -39,9 +41,38 @@ const EmergencyPage = () => {
   const [geminiRecommendations, setGeminiRecommendations] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [searchingBloodBanks, setSearchingBloodBanks] = useState(false);
+  const [searchCooldown, setSearchCooldown] = useState(0); // seconds until the next search is allowed
   const [showSuccessModal, setShowSuccessModal] = useState(false);
   const [submittedRequestId, setSubmittedRequestId] = useState('');
   const [bloodCompatibilityInfo, setBloodCompatibilityInfo] = useState(null);
+
+  // Anonymous requests need phone verification + the doctor's slip (when the server enables it)
+  const [verifyEnabled, setVerifyEnabled] = useState(false);
+  const [verifyPayload, setVerifyPayload] = useState(null);
+  const [verifyKey, setVerifyKey] = useState(0);
+  const needsVerification = status === 'unauthenticated' && verifyEnabled;
+
+  // The search limit (5 per 2 minutes) survives a reload: ask the server how long is left.
+  useEffect(() => {
+    fetch('/api/emergency/nearby-bloodbanks')
+      .then((r) => r.json())
+      .then((d) => d.retryAfterSeconds > 0 && setSearchCooldown(d.retryAfterSeconds))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (searchCooldown <= 0) return;
+    const t = setTimeout(() => setSearchCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [searchCooldown]);
+
+  useEffect(() => {
+    if (status !== 'unauthenticated') return;
+    fetch('/api/emergency/verify/config')
+      .then((r) => r.json())
+      .then((d) => setVerifyEnabled(Boolean(d.enabled)))
+      .catch(() => setVerifyEnabled(false));
+  }, [status]);
 
   // Note: Emergency page accessible to all users (logged in or not)
   // No authentication redirect for emergency situations
@@ -103,6 +134,7 @@ const EmergencyPage = () => {
       });
 
       const data = await response.json();
+      if (response.status === 429 && data.retryAfterSeconds) setSearchCooldown(data.retryAfterSeconds);
       
       if (data.success) {
         setNearbyBloodBanks(data.nearestBloodBanks);
@@ -160,8 +192,22 @@ const EmergencyPage = () => {
     }
 
     // Validate additional fields for non-logged-in users
-    if (!session && (!formData.requesterName || !formData.requesterEmail || !formData.relationToPatient)) {
+    if (!session && (!formData.requesterName || !formData.requesterPhone || !formData.relationToPatient)) {
       error('Please fill all requester details');
+      return;
+    }
+
+    if (!normalizeIndianMobile(formData.contactNumber)) {
+      error('Enter a valid 10-digit mobile number (starting 6-9) for the patient contact');
+      return;
+    }
+    if (!session && !normalizeIndianMobile(formData.requesterPhone)) {
+      error('Enter your own valid 10-digit mobile number (starting 6-9)');
+      return;
+    }
+
+    if (needsVerification && !verifyPayload) {
+      error('Verify your phone number and confirm the doctor\'s slip details first');
       return;
     }
 
@@ -177,7 +223,7 @@ const EmergencyPage = () => {
           hospitalLocation: formData.hospitalLocation || (location.latitude && location.longitude ? `Current location (${location.latitude.toFixed(6)}, ${location.longitude.toFixed(6)})` : ''),
           selectedBloodBankId: selectedBloodBank._id,
           isLoggedIn: !!session,
-          userEmail: session?.user?.email || formData.requesterEmail
+          ...(needsVerification ? verifyPayload : {})
         })
       });
 
@@ -201,12 +247,14 @@ const EmergencyPage = () => {
           latitude: null,
           longitude: null,
           requesterName: '',
-          requesterEmail: '',
+          requesterPhone: '',
           relationToPatient: ''
         });
         setSelectedBloodBank(null);
         setNearbyBloodBanks([]);
         setGeminiRecommendations('');
+        setVerifyPayload(null);
+        setVerifyKey((k) => k + 1);
       } else {
         error('Failed to submit request: ' + data.error);
       }
@@ -363,16 +411,16 @@ const EmergencyPage = () => {
                   
                   <div>
                     <label className="block text-sm font-medium text-blue-800 dark:text-blue-200 mb-2">
-                      Your Email *
+                      Your Mobile Number *
                     </label>
                     <input 
-                      type="email" 
-                      name="requesterEmail"
-                      value={formData.requesterEmail}
+                      type="tel" 
+                      name="requesterPhone"
+                      value={formData.requesterPhone}
                       onChange={handleInputChange}
                       required
                       className="w-full px-4 py-3 rounded-lg border border-blue-300 dark:border-blue-600 bg-white dark:bg-blue-900/50 text-blue-900 dark:text-blue-100 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                      placeholder="Enter your email address"
+                      placeholder="Your 10-digit mobile (verified on Telegram)"
                     />
                   </div>
                   
@@ -579,7 +627,7 @@ const EmergencyPage = () => {
               <button 
                 type="button"
                 onClick={findNearbyBloodBanks}
-                disabled={!location.latitude || !formData.bloodType || searchingBloodBanks}
+                disabled={!location.latitude || !formData.bloodType || searchingBloodBanks || searchCooldown > 0}
                 className="bg-blue-500 text-white py-3 px-6 rounded-lg font-semibold hover:bg-blue-600 transition-colors disabled:opacity-50 flex items-center gap-2"
               >
                 {searchingBloodBanks ? (
@@ -587,7 +635,11 @@ const EmergencyPage = () => {
                 ) : (
                   <MapPin className="h-5 w-5" />
                 )}
-                {searchingBloodBanks ? 'Finding Blood Banks...' : 'Find Nearby Blood Banks'}
+                {searchingBloodBanks
+                  ? 'Finding Blood Banks...'
+                  : searchCooldown > 0
+                    ? `Try again in ${Math.floor(searchCooldown / 60)}:${String(searchCooldown % 60).padStart(2, '0')}`
+                    : 'Find Nearby Blood Banks'}
               </button>
             </div>
 
@@ -824,10 +876,14 @@ const EmergencyPage = () => {
               </div>
             )}
 
+            {needsVerification && (
+              <EmergencyVerification key={verifyKey} mobile={formData.requesterPhone} onChange={setVerifyPayload} />
+            )}
+
             <div className="flex flex-col sm:flex-row gap-4">
               <button 
                 type="submit"
-                disabled={!selectedBloodBank || submitting}
+                disabled={!selectedBloodBank || submitting || (needsVerification && !verifyPayload)}
                 className="flex-1 bg-[#ef4444] text-white py-3 px-6 rounded-lg font-semibold hover:bg-[#ef4444]/90 transition-colors flex items-center justify-center disabled:opacity-50"
               >
                 {submitting ? (

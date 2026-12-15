@@ -11,6 +11,7 @@
 !.yarn/versions
 .cursor
 docs
+.claude
 
 # testing
 /coverage

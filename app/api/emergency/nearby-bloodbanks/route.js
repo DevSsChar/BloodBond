@@ -5,9 +5,27 @@ import BloodInventory from "@/models/BloodInventory.js";
 import { NextResponse } from "next/server";
 import { formatAge, freshnessScore, freshnessTier } from "@/lib/stockFreshness.js";
 import { getAttestationsForBanks } from "@/lib/bloodbankStock.js";
+import { rateLimited, rateLimitLeft } from "@/lib/abuseGuard.js";
+
+const LIMIT = 5;
+const WINDOW_MS = 2 * 60 * 1000;
+
+// Read-only: lets the page keep the button disabled after a reload.
+export async function GET(req) {
+  return NextResponse.json({ retryAfterSeconds: await rateLimitLeft(req, "nearby", LIMIT, WINDOW_MS) });
+}
 
 export async function POST(req) {
   try {
+    // Each search calls paid Google Places / Gemini APIs: 5 per 2 minutes per IP.
+    const retryAfterSeconds = await rateLimited(req, "nearby", LIMIT, WINDOW_MS);
+    if (retryAfterSeconds > 0) {
+      return NextResponse.json(
+        { success: false, error: "Too many searches. Please wait and try again.", retryAfterSeconds },
+        { status: 429 }
+      );
+    }
+
     await connectDB();
     
     const { latitude, longitude, bloodType } = await req.json();
