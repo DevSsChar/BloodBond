@@ -5,14 +5,23 @@ import BloodInventory from "@/models/BloodInventory.js";
 import { NextResponse } from "next/server";
 import { formatAge, freshnessScore, freshnessTier } from "@/lib/stockFreshness.js";
 import { getAttestationsForBanks } from "@/lib/bloodbankStock.js";
-import { rateLimited } from "@/lib/abuseGuard.js";
+import { rateLimited, rateLimitLeft } from "@/lib/abuseGuard.js";
+
+const LIMIT = 5;
+const WINDOW_MS = 2 * 60 * 1000;
+
+// Read-only: lets the page keep the button disabled after a reload.
+export async function GET(req) {
+  return NextResponse.json({ retryAfterSeconds: await rateLimitLeft(req, "nearby", LIMIT, WINDOW_MS) });
+}
 
 export async function POST(req) {
   try {
     // Each search calls paid Google Places / Gemini APIs: 5 per 2 minutes per IP.
-    if (await rateLimited(req, "nearby", 5, 2 * 60 * 1000)) {
+    const retryAfterSeconds = await rateLimited(req, "nearby", LIMIT, WINDOW_MS);
+    if (retryAfterSeconds > 0) {
       return NextResponse.json(
-        { success: false, error: "Too many searches. Please wait about 2 minutes and try again." },
+        { success: false, error: "Too many searches. Please wait and try again.", retryAfterSeconds },
         { status: 429 }
       );
     }

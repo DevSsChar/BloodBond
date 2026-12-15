@@ -41,6 +41,7 @@ const EmergencyPage = () => {
   const [geminiRecommendations, setGeminiRecommendations] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [searchingBloodBanks, setSearchingBloodBanks] = useState(false);
+  const [searchCooldown, setSearchCooldown] = useState(0); // seconds until the next search is allowed
   const [showSuccessModal, setShowSuccessModal] = useState(false);
   const [submittedRequestId, setSubmittedRequestId] = useState('');
   const [bloodCompatibilityInfo, setBloodCompatibilityInfo] = useState(null);
@@ -50,6 +51,20 @@ const EmergencyPage = () => {
   const [verifyPayload, setVerifyPayload] = useState(null);
   const [verifyKey, setVerifyKey] = useState(0);
   const needsVerification = status === 'unauthenticated' && verifyEnabled;
+
+  // The search limit (5 per 2 minutes) survives a reload: ask the server how long is left.
+  useEffect(() => {
+    fetch('/api/emergency/nearby-bloodbanks')
+      .then((r) => r.json())
+      .then((d) => d.retryAfterSeconds > 0 && setSearchCooldown(d.retryAfterSeconds))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (searchCooldown <= 0) return;
+    const t = setTimeout(() => setSearchCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [searchCooldown]);
 
   useEffect(() => {
     if (status !== 'unauthenticated') return;
@@ -119,6 +134,7 @@ const EmergencyPage = () => {
       });
 
       const data = await response.json();
+      if (response.status === 429 && data.retryAfterSeconds) setSearchCooldown(data.retryAfterSeconds);
       
       if (data.success) {
         setNearbyBloodBanks(data.nearestBloodBanks);
@@ -611,7 +627,7 @@ const EmergencyPage = () => {
               <button 
                 type="button"
                 onClick={findNearbyBloodBanks}
-                disabled={!location.latitude || !formData.bloodType || searchingBloodBanks}
+                disabled={!location.latitude || !formData.bloodType || searchingBloodBanks || searchCooldown > 0}
                 className="bg-blue-500 text-white py-3 px-6 rounded-lg font-semibold hover:bg-blue-600 transition-colors disabled:opacity-50 flex items-center gap-2"
               >
                 {searchingBloodBanks ? (
@@ -619,7 +635,11 @@ const EmergencyPage = () => {
                 ) : (
                   <MapPin className="h-5 w-5" />
                 )}
-                {searchingBloodBanks ? 'Finding Blood Banks...' : 'Find Nearby Blood Banks'}
+                {searchingBloodBanks
+                  ? 'Finding Blood Banks...'
+                  : searchCooldown > 0
+                    ? `Try again in ${Math.floor(searchCooldown / 60)}:${String(searchCooldown % 60).padStart(2, '0')}`
+                    : 'Find Nearby Blood Banks'}
               </button>
             </div>
 
