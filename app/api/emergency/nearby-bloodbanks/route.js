@@ -5,9 +5,18 @@ import BloodInventory from "@/models/BloodInventory.js";
 import { NextResponse } from "next/server";
 import { formatAge, freshnessScore, freshnessTier } from "@/lib/stockFreshness.js";
 import { getAttestationsForBanks } from "@/lib/bloodbankStock.js";
+import { rateLimited } from "@/lib/abuseGuard.js";
 
 export async function POST(req) {
   try {
+    // Each search calls paid Google Places / Gemini APIs: 5 per 2 minutes per IP.
+    if (await rateLimited(req, "nearby", 5, 2 * 60 * 1000)) {
+      return NextResponse.json(
+        { success: false, error: "Too many searches. Please wait about 2 minutes and try again." },
+        { status: 429 }
+      );
+    }
+
     await connectDB();
     
     const { latitude, longitude, bloodType } = await req.json();

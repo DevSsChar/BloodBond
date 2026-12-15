@@ -5,7 +5,7 @@ import { loadVerification, MAX_VOICE_ATTEMPTS } from "@/lib/emergencyVerificatio
 import { rateLimited } from "@/lib/abuseGuard.js";
 import { parseDetails, transcribe, VoiceError } from "@/lib/voiceParse.js";
 
-const MAX_BYTES = 1024 * 1024;
+const MAX_BYTES = 2 * 1024 * 1024; // 60 s of audio (Safari AAC is the largest)
 
 function sniffAudio(b) {
   if (b.length > 4 && b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return "audio/webm";
@@ -40,7 +40,7 @@ export async function POST(req) {
       return NextResponse.json({ error: "No recording received" }, { status: 400 });
     }
     if (file.size > MAX_BYTES) {
-      return NextResponse.json({ error: "Recording is too long (max about 30 seconds)" }, { status: 413 });
+      return NextResponse.json({ error: "Recording is too long (max about 60 seconds)" }, { status: 413 });
     }
     const buffer = Buffer.from(await file.arrayBuffer());
     const mime = sniffAudio(buffer);

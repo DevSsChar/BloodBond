@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { normalizeIndianMobile } from "@/lib/validators";
 
 const MAX_UPLOAD_BYTES = 950 * 1024;
-const MAX_RECORD_SECONDS = 30;
+const MAX_RECORD_SECONDS = 60;
 
 const FIELDS = [
   ["doctor_name", "Doctor name"],
@@ -70,6 +70,14 @@ export default function EmergencyVerification({ onChange, mobile }) {
   useEffect(() => () => {
     stopPolling();
     releaseMic();
+  }, []);
+
+  // A cooldown outlives a page reload: ask the server whether this visitor is still locked out.
+  useEffect(() => {
+    fetch("/api/emergency/verify/cooldown")
+      .then((r) => r.json())
+      .then((d) => d.retryAfterSeconds > 0 && setCooldown(d.retryAfterSeconds))
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
