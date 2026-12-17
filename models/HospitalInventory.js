@@ -12,7 +12,9 @@ const hospitalInventorySchema = new mongoose.Schema({
   batch_number: { type: String }, // For tracking purposes
   temperature: { type: Number, default: 4 }, // Storage temperature in Celsius
   last_updated: { type: Date, default: Date.now },
-  status: { type: String, enum: ["available", "reserved", "expired", "used"], default: "available" }
+  status: { type: String, enum: ["available", "reserved", "expired", "used"], default: "available" },
+  source: { type: String, enum: ["own", "transfer"], default: "own" },
+  transfer_id: { type: mongoose.Schema.Types.ObjectId, ref: "BloodTransfer" }
 });
 
 // Update last_updated on save
@@ -25,5 +27,6 @@ hospitalInventorySchema.pre('save', function(next) {
 hospitalInventorySchema.index({ hospital_id: 1, blood_type: 1 });
 hospitalInventorySchema.index({ expiry_date: 1 });
 hospitalInventorySchema.index({ status: 1 });
+hospitalInventorySchema.index({ transfer_id: 1 }, { unique: true, partialFilterExpression: { transfer_id: { $type: "objectId" } } });
 
 export default mongoose.models.HospitalInventory || mongoose.model("HospitalInventory", hospitalInventorySchema);

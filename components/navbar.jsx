@@ -6,6 +6,7 @@ import { useEmergencyRequestCheck } from "@/hooks/useEmergencyRequestCheck";
 import { useRequestStatus } from "@/hooks/useRequestStatus";
 import { useUserRole } from "@/hooks/useUserRole";
 import {
+  ArrowLeftRight,
   Activity,
   Building,
   Droplet,
@@ -32,6 +33,14 @@ const Navbar = () => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [dbRegistrationStatus, setDbRegistrationStatus] = useState(null);
+  const [exchangeEnabled, setExchangeEnabled] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/exchange/config')
+      .then((r) => r.json())
+      .then((d) => setExchangeEnabled(Boolean(d.enabled)))
+      .catch(() => {});
+  }, []);
   const { data: session, status } = useSession();
   const { userRole, loading: roleLoading, hasRole, isDonor, isBloodBank, isHospital, isRegistrationComplete } = useUserRole();
   const { pendingRequests } = useRequestStatus();
@@ -179,6 +188,10 @@ const Navbar = () => {
       );
     }
 
+    if (exchangeEnabled && (isBloodBank || isHospital)) {
+      items.push({ href: '/exchange', icon: ArrowLeftRight, label: 'Exchange', active: pathname.startsWith('/exchange') });
+    }
+
     return items;
   };
 
@@ -258,18 +271,20 @@ const Navbar = () => {
           </Link>
 
           {/* Desktop Navigation */}
-          <nav className="hidden lg:flex items-center space-x-1 xl:space-x-6">
+          <nav className={`hidden lg:flex items-center space-x-1 ${exchangeEnabled ? '' : 'xl:space-x-6'}`}>
             {/* Home - Active state */}
-            <Link href="/">
-              <button className={`flex items-center space-x-1.5 px-3 lg:px-4 py-2 lg:py-2.5 rounded-4xl text-sm lg:text-base font-medium transition-colors ${
-                pathname === '/' 
-                  ? 'text-[#ef4444] bg-[#ef4444]/5' 
-                  : 'text-[var(--text-secondary)] hover:text-[#ef4444] hover:bg-[#ef4444]/5'
-              }`}>
-                <Heart className="w-4 h-4 lg:w-5 lg:h-5" aria-hidden="true" />
-                <span>Home</span>
-              </button>
-            </Link>
+            {!isBloodBank && !isHospital && (
+              <Link href="/">
+                <button className={`flex items-center space-x-1.5 px-3 lg:px-4 py-2 lg:py-2.5 rounded-4xl text-sm lg:text-base font-medium transition-colors ${
+                  pathname === '/' 
+                    ? 'text-[#ef4444] bg-[#ef4444]/5' 
+                    : 'text-[var(--text-secondary)] hover:text-[#ef4444] hover:bg-[#ef4444]/5'
+                }`}>
+                  <Heart className="w-4 h-4 lg:w-5 lg:h-5" aria-hidden="true" />
+                  <span>Home</span>
+                </button>
+              </Link>
+            )}
 
             {/* Track Status - Available to donors who have made emergency requests, hospitals, and other non-blood bank users */}
             {(!isBloodBank && (!isDonor || (isDonor && hasEmergencyRequest))) && (
@@ -298,16 +313,18 @@ const Navbar = () => {
           {/* Medium navigation (tablet) */}
           <nav className="hidden md:flex lg:hidden items-center">
             {/* Home - Active state */}
-            <Link href="/">
-              <button className={`flex items-center space-x-1 px-2 py-2 rounded-4xl text-sm font-medium transition-colors ${
-                pathname === '/' 
-                  ? 'text-[#ef4444] bg-[#ef4444]/5' 
-                  : 'text-[var(--text-secondary)] hover:text-[#ef4444] hover:bg-[#ef4444]/5'
-              }`}>
-                <Heart className="w-5 h-5" aria-hidden="true" />
-                <span className="sr-only">Home</span>
-              </button>
-            </Link>
+            {!isBloodBank && !isHospital && (
+              <Link href="/">
+                <button className={`flex items-center space-x-1 px-2 py-2 rounded-4xl text-sm font-medium transition-colors ${
+                  pathname === '/' 
+                    ? 'text-[#ef4444] bg-[#ef4444]/5' 
+                    : 'text-[var(--text-secondary)] hover:text-[#ef4444] hover:bg-[#ef4444]/5'
+                }`}>
+                  <Heart className="w-5 h-5" aria-hidden="true" />
+                  <span className="sr-only">Home</span>
+                </button>
+              </Link>
+            )}
 
             {/* Track Status - Available to donors who have made emergency requests, hospitals, and other non-blood bank users */}
             {(!isBloodBank && (!isDonor || (isDonor && hasEmergencyRequest))) && (
@@ -420,16 +437,18 @@ const Navbar = () => {
         <div className="md:hidden border-t border-[var(--border-color)] bg-[var(--card-background)] transition-colors duration-200">
           <div className="container mx-auto px-4 py-3">
             <nav className="flex flex-col space-y-2">
-              <Link href="/">
-                <button className={`flex items-center space-x-3 px-4 py-2.5 rounded-4xl text-base font-medium w-full text-left transition-colors ${
-                  pathname === '/' 
-                    ? 'text-[#ef4444] bg-[#ef4444]/5' 
-                    : 'text-[var(--text-secondary)] hover:text-[#ef4444] hover:bg-[#ef4444]/5'
-                }`}>
-                  <Heart className="w-5 h-5" aria-hidden="true" />
-                  <span>Home</span>
-                </button>
-              </Link>
+              {!isBloodBank && !isHospital && (
+                <Link href="/">
+                  <button className={`flex items-center space-x-3 px-4 py-2.5 rounded-4xl text-base font-medium w-full text-left transition-colors ${
+                    pathname === '/' 
+                      ? 'text-[#ef4444] bg-[#ef4444]/5' 
+                      : 'text-[var(--text-secondary)] hover:text-[#ef4444] hover:bg-[#ef4444]/5'
+                  }`}>
+                    <Heart className="w-5 h-5" aria-hidden="true" />
+                    <span>Home</span>
+                  </button>
+                </Link>
+              )}
 
               {/* Track Status - Available to donors who have made emergency requests, hospitals, and other non-blood bank users */}
               {(!isBloodBank && (!isDonor || (isDonor && hasEmergencyRequest))) && (

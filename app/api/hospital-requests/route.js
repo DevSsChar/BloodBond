@@ -235,7 +235,8 @@ export async function PUT(req) {
       if (hospitalRequest.request_type === 'inventory') {
         let hospitalInventory = await HospitalInventory.findOne({
           hospital_id: hospitalRequest.hospital_id,
-          blood_type: hospitalRequest.blood_type
+          blood_type: hospitalRequest.blood_type,
+          source: { $ne: 'transfer' } // a transferred lot keeps its own expiry date
         });
 
         if (hospitalInventory) {

@@ -36,8 +36,19 @@ if (cronSecret && hasSmtp) {
   }, 60 * 1000);
 }
 
+// Daily near-expiry check: once shortly after start, then every 24 hours.
+const runNearExpiry = () =>
+  fetch(`${appUrl}/api/cron/near-expiry`, {
+    method: "POST",
+    headers: { "x-cron-secret": cronSecret }
+  }).catch(() => {});
+const expiryTimers = cronSecret
+  ? [setTimeout(runNearExpiry, 60 * 1000), setInterval(runNearExpiry, 24 * 60 * 60 * 1000)]
+  : [];
+
 function shutdown() {
   if (emailTimer) clearInterval(emailTimer);
+  expiryTimers.forEach(clearTimeout);
   next.kill();
   bot.kill();
   process.exit();

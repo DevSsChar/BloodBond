@@ -5,7 +5,13 @@ const bloodInventorySchema = new mongoose.Schema({
   blood_type: { type: String, required: true },
   units_available: { type: Number, required: true },
   date_of_entry: { type: Date, default: Date.now },
-  expiry_date: { type: Date, required: true }
+  expiry_date: { type: Date, required: true },
+  source: { type: String, enum: ["own", "transfer"], default: "own" },
+  transfer_id: { type: mongoose.Schema.Types.ObjectId, ref: "BloodTransfer" },
+  expiry_alerted_at: { type: Date, default: null } // set once the bank has been told
 });
+
+// One transfer can create only one lot, even if "Received" is sent twice.
+bloodInventorySchema.index({ transfer_id: 1 }, { unique: true, partialFilterExpression: { transfer_id: { $type: "objectId" } } });
 
 export default mongoose.models.BloodInventory || mongoose.model("BloodInventory", bloodInventorySchema);
