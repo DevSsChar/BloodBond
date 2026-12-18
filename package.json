@@ -11,7 +11,8 @@
     "lint": "eslint",
     "check:freshness": "node --experimental-default-type=module lib/stockFreshness.selfcheck.js",
     "check:donations": "node --experimental-default-type=module lib/donorEligibility.selfcheck.js",
-    "check:emergency": "node --experimental-default-type=module lib/slipSchema.selfcheck.js && node --experimental-default-type=module lib/validators.selfcheck.js"
+    "check:emergency": "node --experimental-default-type=module lib/slipSchema.selfcheck.js && node --experimental-default-type=module lib/validators.selfcheck.js",
+    "check:exchange": "node lib/exchange.selfcheck.js"
   },
   "dependencies": {
     "@google/generative-ai": "^0.24.1",

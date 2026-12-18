@@ -119,7 +119,8 @@ export async function POST(req) {
           // Check if hospital inventory item exists
           let hospitalInventory = await HospitalInventory.findOne({
             hospital_id: hospitalRequest.hospital_id._id,
-            blood_type: hospitalRequest.blood_type
+            blood_type: hospitalRequest.blood_type,
+            source: { $ne: 'transfer' } // a transferred lot keeps its own expiry date
           });
 
           if (hospitalInventory) {
