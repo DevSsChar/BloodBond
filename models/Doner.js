@@ -16,6 +16,8 @@ const donorSchema = new mongoose.Schema({
   
   // Critical Service Fields
   is_critical_ready: { type: Boolean, default: false }, // Ready for emergency requests
+  // Set by the eligibility checker when the donor says they can never donate. Hides them from banks and alerts.
+  permanently_deferred: { type: Boolean, default: false },
   current_location: {
     type: { type: String, enum: ['Point'], default: 'Point' },
     coordinates: { type: [Number], default: [0, 0] } // [longitude, latitude]

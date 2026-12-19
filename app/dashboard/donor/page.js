@@ -21,9 +21,11 @@ import {
 } from 'lucide-react';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import { ConsentBanner, ConsentSection } from '@/components/ConsentPanel';
+import EligibilityCheck, { useEligibilityConfig } from '@/components/EligibilityCheck';
 
 const DonorDashboard = () => {
   const { data: session } = useSession();
+  const eligibilityConfig = useEligibilityConfig();
   const [activeTab, setActiveTab] = useState('overview');
   const [donationDrives, setDonationDrives] = useState([]);
   const [incomingRequests, setIncomingRequests] = useState([]);
@@ -344,7 +346,8 @@ const DonorDashboard = () => {
                 { id: 'overview', label: 'Overview', icon: Activity },
                 { id: 'drives', label: 'Donation Drives', icon: Users },
                 { id: 'requests', label: 'Incoming Requests', icon: Bell },
-                { id: 'settings', label: 'Emergency Settings', icon: Settings }
+                { id: 'settings', label: 'Emergency Settings', icon: Settings },
+                ...(eligibilityConfig.enabled ? [{ id: 'eligibility', label: 'Eligibility', icon: CheckCircle }] : [])
               ].map((tab) => (
                 <button
                   key={tab.id}
@@ -388,6 +391,7 @@ const DonorDashboard = () => {
               onRefreshRequests={fetchIncomingRequests}
             />
           )}
+          {activeTab === 'eligibility' && eligibilityConfig.enabled && <EligibilityCheck embedded />}
           {activeTab === 'settings' && (
             <div className="space-y-8">
               <SettingsTab 

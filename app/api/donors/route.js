@@ -90,7 +90,10 @@ export async function GET(req) {
 
     // Build query
     let query = {};
-    
+
+    // Donors who told the eligibility checker they can never donate are not shown to banks.
+    query.permanently_deferred = { $ne: true };
+
     if (criticalOnly) {
       query.is_critical_ready = true;
     }
