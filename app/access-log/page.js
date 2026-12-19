@@ -40,7 +40,7 @@ function AccessLog() {
     <div className="max-w-4xl mx-auto py-10 px-4">
       <h1 className="text-3xl font-bold text-[var(--text-primary)] mb-2">Donor access log</h1>
       <p className="text-sm text-[var(--text-secondary)] mb-6">
-        Every time your account viewed or contacted donors. Donors can see these entries too.
+        Every time your account viewed or contacted donors.
       </p>
       {!config.enabled && <p className="text-[var(--text-secondary)]">The access log is not switched on.</p>}
       {config.enabled && state.error && <p className="text-red-600">{state.error}</p>}
