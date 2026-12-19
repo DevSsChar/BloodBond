@@ -14,6 +14,7 @@ import { syncUnitsReportedFromInventory } from "@/lib/bloodbankStock.js";
 import { enqueueInventoryNudge, enqueueStaleDemandIfNeeded } from "@/lib/inventoryNudge.js";
 import { purgeAfterFor } from "@/lib/emergencyPurge.js";
 import { auditDonorAccess } from "@/lib/audit.js";
+import { maskRequest, viewerSeesDonorDetails } from "@/lib/donorMasking.js";
 
 const LOW_STOCK_THRESHOLD = Number(process.env.REPLACEMENT_LOW_STOCK_THRESHOLD || 5);
 const DIRE_SHORTAGE_THRESHOLD = Number(process.env.DIRE_SHORTAGE_THRESHOLD || 2);
@@ -333,9 +334,12 @@ export async function GET(req) {
       })
       .sort({ requested_date: -1 });
 
+    // With masking on, everyone except banks sees only that a donor confirmed, so there is nothing to record for them.
+    const masking = getFeatureFlags().donorMaskingEnabled && !viewerSeesDonorDetails(user.role);
+
     // The list shows replacement donors' contact details. Record who was shown whose, and show nothing if it cannot be recorded.
     try {
-      await auditDonorAccess({
+      if (!masking) await auditDonorAccess({
         action: "donor_details_viewed",
         user,
         donorIds: requests.map((r) => r.replacement_donor_id?._id).filter(Boolean),
@@ -359,7 +363,7 @@ export async function GET(req) {
           delete o.slip_id;
           delete o.verification_id;
           delete o.requester_verified_mobile;
-          return o;
+          return masking ? maskRequest(o, user.role) : o;
         });
 
     return NextResponse.json({ requests: visible }, { status: 200 });

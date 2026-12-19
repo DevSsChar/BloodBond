@@ -3,6 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { useSession } from 'next-auth/react';
 import Link from 'next/link';
 import { TriangleAlert, Clock, CheckCircle, XCircle, User, Phone, MapPin, Building2 } from 'lucide-react';
+import ReplacementDonorInfo, { hasAssignedDonor } from '@/components/ReplacementDonorInfo';
 import ProtectedRoute from '@/components/ProtectedRoute';
 
 const UserRequestsPage = () => {
@@ -218,20 +219,18 @@ const UserRequestsPage = () => {
                       <div className="mb-4 p-4 bg-orange-50 border border-orange-200 rounded">
                         <h4 className="font-medium text-orange-800 mb-2">⚠️ Shortage Handling Status</h4>
 
-                        {request.replacement_assignment_status === 'completed' && request.replacement_donor_id ? (
+                        {request.replacement_assignment_status === 'completed' && hasAssignedDonor(request) ? (
                           <div className="bg-emerald-100 border border-emerald-300 rounded p-3">
                             <p className="text-sm font-semibold text-emerald-800">✅ Replacement Donation Completed</p>
                             <p className="text-xs text-emerald-700 mt-1">
                               A replacement donor completed donation{request.replacement_completed_at ? ` on ${formatDate(request.replacement_completed_at)}` : ''}.
                             </p>
                           </div>
-                        ) : request.replacement_assignment_status === 'assigned' && request.replacement_donor_id ? (
+                        ) : request.replacement_assignment_status === 'assigned' && hasAssignedDonor(request) ? (
                           <div className="bg-green-100 border border-green-300 rounded p-3">
                             <p className="text-sm font-semibold text-green-800">✅ Replacement Donor Assigned</p>
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-sm text-green-700 mt-2">
-                              <p><strong>Name:</strong> {request.replacement_donor_id?.user_id?.name || request.replacement_donor_id?.name || 'N/A'}</p>
-                              <p><strong>Phone:</strong> {request.replacement_donor_id?.user_id?.mobile_number || request.replacement_donor_id?.mobile_number || 'N/A'}</p>
-                              <p className="md:col-span-2"><strong>Email:</strong> {request.replacement_donor_id?.user_id?.email || request.replacement_donor_id?.email || 'N/A'}</p>
+                              <ReplacementDonorInfo request={request} />
                             </div>
                             <p className="text-xs text-green-700 mt-2">
                               The blood bank has initiated replenishment using a nearby donor while your request remains in shortage queue.

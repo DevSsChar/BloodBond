@@ -12,7 +12,7 @@ Status: built and tested; screens not yet tried in a browser.
 2. After registering, a donor can **give or withdraw** their consents from the Settings tab of their dashboard, in **English, Hindi or Gujarati**.
 3. Every time a **blood bank or hospital sees or contacts a donor's details**, an entry is written to an **audit log**. Every consent change is written there too.
 4. The audit log is **append-only and hash-chained**, so changing or deleting an old entry can be detected.
-5. A donor can see **who accessed their details**. A bank or hospital can see **its own** entries. A script can prove the whole chain is intact.
+5. A bank or hospital can see **its own** entries. (A donor-facing "who accessed my details" list was built here first and removed again in feature 7, see `donor-masking.md`.) A script can prove the whole chain is intact.
 
 The purpose is the DPDP Act (India's data protection law) for **personal information**.
 
@@ -108,7 +108,7 @@ For item 5:
 When the viewer is not a bank or hospital (for example a normal user looking at their own request list), the entry is still written, with that user's role.
 
 ### 4.6 What each person can see
-- **Donor:** `GET /api/audit/my-access` returns the last 100 entries about them: the organisation's name, what happened and when, plus their own consent changes. Shown in Settings as "Who accessed my details".
+- **Donor:** nothing. The donor-facing list and `GET /api/audit/my-access` were removed in feature 7 (the user decided donors do not need it). The access log is still written, and the donor's own consent changes are still kept.
 - **Bank or hospital:** `GET /api/audit/org` returns the last 200 entries they made themselves: action, number of donors, where, when. No donor details. Shown on the new `/access-log` page, linked from the bank and hospital dashboards (under the welcome line, only when the switch is on).
 - **Whole chain:** `npm run verify:audit` (needs `MONGODB_URI` set to the database you want to check).
 
@@ -130,8 +130,8 @@ When the viewer is not a bank or hospital (for example a normal user looking at 
 | `lib/auditChain.selfcheck.js`, `lib/consent.selfcheck.js` | Self-checks |
 | `app/api/consent/route.js` | Donor reads and changes own consent |
 | `app/api/consent/config/route.js` | Public: is the feature on, notice version, grievance email |
-| `app/api/audit/my-access/route.js`, `app/api/audit/org/route.js` | Read routes |
-| `components/ConsentPanel.jsx` | Registration box, Settings panel, banner, access list |
+| `app/api/audit/org/route.js` | Read route for banks and hospitals (the donor route `my-access` was removed in feature 7) |
+| `components/ConsentPanel.jsx` | Registration box, Settings panel, banner |
 | `components/PolicyPage.jsx`, `components/AccessLogLink.jsx` | Policy pages, dashboard link |
 | `app/privacy/page.js`, `app/terms/page.js` | Public pages the footer already linked to (they were 404s before) |
 | `app/access-log/page.js` | Bank and hospital access log |

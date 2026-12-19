@@ -5,6 +5,9 @@ import User from "@/models/user.js";
 import BloodBank from "@/models/BloodBank.js";
 import "@/models/Doner.js"; // registers the "Donor" model used by populate(replacement_donor_id)
 import { getToken } from "next-auth/jwt";
+import { getFeatureFlags } from "@/lib/featureFlags.js";
+import { rateLimited } from "@/lib/abuseGuard.js";
+import { trackingView, emergencyCheckView } from "@/lib/donorMasking.js";
 
 export async function GET(req) {
   try {
@@ -18,6 +21,20 @@ export async function GET(req) {
     
     // Get JWT token to check if user is authenticated
     const token = await getToken({ req, secret: process.env.NEXTAUTH_SECRET });
+
+    // With masking on, every branch returns tracking information only (no donor, requester, attendant,
+    // emergency or location details), and anonymous lookups are rate limited.
+    const masking = getFeatureFlags().donorMaskingEnabled;
+    const view = (r) => (masking ? trackingView(r) : r);
+    if (masking && !token) {
+      const wait = await rateLimited(req, "track-request", 30, 60 * 60 * 1000);
+      if (wait) {
+        return NextResponse.json(
+          { error: `Too many lookups. Please try again in ${wait} seconds.` },
+          { status: 429 }
+        );
+      }
+    }
     
     // If userOnly is true, get requests based on user's email (from their account)
     if (userOnly && token && token.userId) {
@@ -52,7 +69,7 @@ export async function GET(req) {
       
       if (hasFulfilledRequest) {
         // Show all fulfilled requests
-        const fulfilledRequests = userRequests.filter(req => req.status === 'accepted');
+        const fulfilledRequests = userRequests.filter(req => req.status === 'accepted').map(view);
         return NextResponse.json({ 
           requests: fulfilledRequests, 
           type: 'fulfilled',
@@ -60,7 +77,7 @@ export async function GET(req) {
         }, { status: 200 });
       } else {
         // Show only active (pending) requests
-        const activeRequests = userRequests.filter(req => req.status === 'pending' || req.status === 'shortage_pending');
+        const activeRequests = userRequests.filter(req => req.status === 'pending' || req.status === 'shortage_pending').map(view);
         return NextResponse.json({ 
           requests: activeRequests, 
           type: 'active',
@@ -92,7 +109,7 @@ export async function GET(req) {
       const emergencyRequests = await BloodRequest.find(emergencyQuery)
         .select('-slip_data -slip_flags -slip_id -verification_id -requester_verified_mobile');
       return NextResponse.json({ 
-        requests: emergencyRequests,
+        requests: masking ? emergencyRequests.map(emergencyCheckView) : emergencyRequests,
         hasEmergencyRequests: emergencyRequests.length > 0
       }, { status: 200 });
     }
@@ -154,7 +171,7 @@ export async function GET(req) {
       
       if (hasFulfilledRequest) {
         // Show all fulfilled requests
-        const fulfilledRequests = allRequests.filter(req => req.status === 'accepted');
+        const fulfilledRequests = allRequests.filter(req => req.status === 'accepted').map(view);
         return NextResponse.json({ 
           requests: fulfilledRequests, 
           type: 'fulfilled',
@@ -162,7 +179,7 @@ export async function GET(req) {
         }, { status: 200 });
       } else {
         // Show only active (pending) requests
-        const activeRequests = allRequests.filter(req => req.status === 'pending' || req.status === 'shortage_pending');
+        const activeRequests = allRequests.filter(req => req.status === 'pending' || req.status === 'shortage_pending').map(view);
         return NextResponse.json({ 
           requests: activeRequests, 
           type: 'active',
@@ -189,7 +206,7 @@ export async function GET(req) {
         );
       }
 
-      return NextResponse.json({ request }, { status: 200 });
+      return NextResponse.json({ request: view(request) }, { status: 200 });
     }
   } catch (error) {
     console.error("Error tracking blood request:", error);

@@ -3,6 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import { TriangleAlert, Building2, Clock, CheckCircle, XCircle, User, Phone, MapPin, Calendar, MessageSquare } from 'lucide-react';
+import ReplacementDonorInfo, { hasAssignedDonor } from '@/components/ReplacementDonorInfo';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import { useToast } from '@/context/ToastContext';
 import SlipVerificationPanel from '@/components/SlipVerificationPanel';
@@ -414,7 +415,7 @@ const BloodRequestsPage = () => {
                       </div>
                     )}
 
-                    {request.status === 'accepted' && (request.replacement_assignment_status === 'assigned' || request.replacement_assignment_status === 'completed' || request.replacement_assignment_status === 'no_show') && request.replacement_donor_id && (
+                    {request.status === 'accepted' && (request.replacement_assignment_status === 'assigned' || request.replacement_assignment_status === 'completed' || request.replacement_assignment_status === 'no_show') && hasAssignedDonor(request) && (
                       <div className="mb-4 p-3 bg-green-50 border border-green-200 rounded">
                         <p className="text-sm font-semibold text-green-800">
                           {request.replacement_assignment_status === 'completed'
@@ -424,9 +425,7 @@ const BloodRequestsPage = () => {
                               : '✅ Replacement Donor Assigned'}
                         </p>
                         <div className="text-xs text-green-700 mt-1 space-y-1">
-                          <p><strong>Name:</strong> {request.replacement_donor_id?.user_id?.name || request.replacement_donor_id?.name || 'N/A'}</p>
-                          <p><strong>Email:</strong> {request.replacement_donor_id?.user_id?.email || request.replacement_donor_id?.email || 'N/A'}</p>
-                          <p><strong>Phone:</strong> {request.replacement_donor_id?.user_id?.mobile_number || request.replacement_donor_id?.mobile_number || 'N/A'}</p>
+                          <ReplacementDonorInfo request={request} />
                           {request.replacement_completed_at && (
                             <p><strong>Donated At:</strong> {formatDate(request.replacement_completed_at)}</p>
                           )}
@@ -458,13 +457,11 @@ const BloodRequestsPage = () => {
                       <div className="mb-4 p-3 bg-orange-50 border border-orange-200 rounded">
                         <p className="text-sm text-orange-700 mb-1">⚠️ Inventory Shortage:</p>
                         <p className="text-orange-800 text-sm mb-2">{request.shortage_reason}</p>
-                        {request.replacement_assignment_status === 'assigned' && request.replacement_donor_id ? (
+                        {request.replacement_assignment_status === 'assigned' && hasAssignedDonor(request) ? (
                           <div className="bg-green-100 p-2 rounded border border-green-300 mt-2">
                             <p className="text-sm font-semibold text-green-800">✅ Replacement Donor Assigned</p>
                             <div className="text-xs text-green-700 mt-1 space-y-1">
-                              <p><strong>Name:</strong> {request.replacement_donor_id?.user_id?.name || request.replacement_donor_id?.name || 'N/A'}</p>
-                              <p><strong>Email:</strong> {request.replacement_donor_id?.user_id?.email || request.replacement_donor_id?.email || 'N/A'}</p>
-                              <p><strong>Phone:</strong> {request.replacement_donor_id?.user_id?.mobile_number || request.replacement_donor_id?.mobile_number || 'N/A'}</p>
+                              <ReplacementDonorInfo request={request} />
                             </div>
                           </div>
                         ) : request.replacement_assignment_status === 'not_found' ? (

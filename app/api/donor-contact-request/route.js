@@ -6,6 +6,8 @@ import Doner from '@/models/Doner';
 import connectDB from '@/db/connectDB';
 import { getCooldownStatus, cooldownMessage } from '@/lib/donorEligibility.js';
 import { auditDonorAccess } from '@/lib/audit.js';
+import { getFeatureFlags } from '@/lib/featureFlags.js';
+import { maskContactRequest, viewerSeesDonorDetails } from '@/lib/donorMasking.js';
 
 export async function POST(request) {
   try {
@@ -193,14 +195,17 @@ export async function GET(request) {
       query.requesterId = user._id;
     }
 
+    // With masking on, everyone except banks sees only the donor's blood type, so there is nothing to record for them.
+    const masking = getFeatureFlags().donorMaskingEnabled && !viewerSeesDonorDetails(user.role);
+
     const requests = await DonorContactRequest.find(query)
       .populate('requesterId', 'name email')
-      .populate('donorId', 'name email mobile_number blood_type')
+      .populate('donorId', masking ? 'blood_type' : 'name email mobile_number blood_type')
       .sort({ createdAt: -1 });
 
     // The requester is shown each donor's mobile number here. Record it, and show nothing if it cannot be recorded.
     try {
-      await auditDonorAccess({
+      if (!masking) await auditDonorAccess({
         action: 'donor_details_viewed',
         user,
         donorIds: requests.map((r) => r.donorId?._id).filter(Boolean),
@@ -214,7 +219,9 @@ export async function GET(request) {
       );
     }
 
-    return NextResponse.json({ requests });
+    return NextResponse.json({
+      requests: masking ? requests.map((r) => maskContactRequest(r, user.role)) : requests
+    });
 
   } catch (error) {
     console.error('Error fetching donor contact requests:', error);
