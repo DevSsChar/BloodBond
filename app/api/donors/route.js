@@ -5,6 +5,7 @@ import User from "@/models/user.js";
 import BloodBank from "@/models/BloodBank.js";
 import { getServerSession } from "next-auth";
 import { getCooldownStatus, eligibilityGapDays } from "@/lib/donorEligibility.js";
+import { auditDonorAccess } from "@/lib/audit.js";
 
 // Haversine formula to calculate distance between two coordinates
 function calculateDistance(lat1, lon1, lat2, lon2) {
@@ -89,7 +90,10 @@ export async function GET(req) {
 
     // Build query
     let query = {};
-    
+
+    // Donors who told the eligibility checker they can never donate are not shown to banks.
+    query.permanently_deferred = { $ne: true };
+
     if (criticalOnly) {
       query.is_critical_ready = true;
     }
@@ -201,6 +205,22 @@ export async function GET(req) {
     });
 
     console.log("Final transformed donors count:", transformedDonors.length);
+
+    // Record that this bank was shown these donors' contact details. If it cannot be recorded, nothing is shown.
+    try {
+      await auditDonorAccess({
+        action: "donor_details_viewed",
+        user: currentUser,
+        donorIds: transformedDonors.map((d) => d._id),
+        meta: { where: "donor_search" }
+      });
+    } catch (auditError) {
+      console.error("Audit write failed for donor list:", auditError.message);
+      return NextResponse.json(
+        { error: "Could not record access to donor details. Please try again." },
+        { status: 503 }
+      );
+    }
 
     const response = {
       success: true,

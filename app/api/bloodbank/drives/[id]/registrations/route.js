@@ -5,6 +5,7 @@ import DriveRegistration from "@/models/DriveRegistration.js";
 import Donor from "@/models/Doner.js";
 import { authenticateRole } from "@/lib/roleAuth.js";
 import { recordCompletedDonation } from "@/lib/donations.js";
+import { auditDonorAccess } from "@/lib/audit.js";
 
 async function enrichRegistrationsWithDonorProfiles(registrations) {
   const userIds = registrations
@@ -71,6 +72,26 @@ export async function GET(req, { params }) {
     .sort({ registration_date: -1 });
 
     const registrations = await enrichRegistrationsWithDonorProfiles(rawRegistrations);
+
+    // The list shows each registrant's phone number. Record it, and show nothing if it cannot be recorded.
+    try {
+      const userIds = rawRegistrations.map((r) => r.donor_id?._id || r.donor_id).filter(Boolean);
+      const donorProfiles = userIds.length
+        ? await Donor.find({ user_id: { $in: userIds } }).select("_id").lean()
+        : [];
+      await auditDonorAccess({
+        action: "donor_details_viewed",
+        user: auth.user,
+        donorIds: donorProfiles.map((d) => d._id),
+        meta: { where: "drive_registrations" }
+      });
+    } catch (auditError) {
+      console.error("Audit write failed for drive registrations:", auditError.message);
+      return NextResponse.json(
+        { error: "Could not record access to donor details. Please try again." },
+        { status: 503 }
+      );
+    }
 
     // Group registrations by status
     const stats = {

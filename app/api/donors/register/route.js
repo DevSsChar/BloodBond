@@ -3,6 +3,10 @@ import connectDB from "@/db/connectDB.mjs";
 import Donor from "@/models/Doner.js";
 import User from "@/models/user.js";
 import { getToken } from "next-auth/jwt";
+import { getFeatureFlags } from "@/lib/featureFlags.js";
+import { parseRegistrationConsents } from "@/lib/consentRules.js";
+import { normaliseLanguage } from "@/lib/consentNotices.js";
+import { setConsent } from "@/lib/consent.js";
 
 export async function POST(req) {
   console.log("🔵 Donor registration endpoint called");
@@ -39,6 +43,18 @@ export async function POST(req) {
         );
       }
       normalizedGender = g;
+    }
+
+    // With the consent feature on, a donor cannot register without agreeing to the Terms and Privacy Policy.
+    // Checked before anything is written, so calling this API directly cannot skip it.
+    const consentOn = getFeatureFlags().consentEnabled;
+    let consentsToRecord = [];
+    if (consentOn) {
+      const parsedConsents = parseRegistrationConsents(body.consents);
+      if (!parsedConsents.ok) {
+        return NextResponse.json({ error: parsedConsents.error }, { status: 400 });
+      }
+      consentsToRecord = parsedConsents.granted;
     }
 
     console.log("Donor registration for user ID:", token.userId);
@@ -123,7 +139,8 @@ export async function POST(req) {
     console.log("🔵 Creating/updating donor profile...");
     const existingDonor = await Donor.findOne({ user_id: token.userId });
     let donor;
-    
+    const createdNewDonor = !existingDonor;
+
     if (existingDonor) {
       console.log("🔵 Updating existing donor profile...");
       const donorUpdate = {
@@ -157,6 +174,25 @@ export async function POST(req) {
       });
     }
     console.log("✅ Donor profile created/updated:", donor._id);
+
+    if (consentOn) {
+      try {
+        const language = normaliseLanguage(body.consent_language);
+        for (const purpose of consentsToRecord) {
+          await setConsent({ donor, user: updatedUser, purpose, granted: true, language, source: "registration" });
+        }
+      } catch (consentError) {
+        console.error("Could not record consent at registration:", consentError.message);
+        if (createdNewDonor) {
+          await Donor.deleteOne({ _id: donor._id });
+          await User.updateOne({ _id: token.userId }, { $set: { isRegistrationComplete: false } });
+        }
+        return NextResponse.json(
+          { error: "Could not record your consent. Please try again." },
+          { status: 500 }
+        );
+      }
+    }
 
     console.log("Donor registration completed:", {
       userId: updatedUser._id,

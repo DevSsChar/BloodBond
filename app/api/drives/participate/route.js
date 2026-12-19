@@ -58,6 +58,12 @@ export async function POST(req) {
     // The donor must be out of the recovery period by the day of the drive
     // (registering for a drive that falls after the eligible date is allowed).
     const cooldown = getCooldownStatus(donor, drive.date);
+    if (cooldown.inCooldown && cooldown.permanent) {
+      return NextResponse.json(
+        { error: "Your eligibility check says you are not available to donate.", code: "DONOR_NOT_ELIGIBLE" },
+        { status: 409 }
+      );
+    }
     if (cooldown.inCooldown) {
       return NextResponse.json(
         {

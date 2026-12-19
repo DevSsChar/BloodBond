@@ -20,9 +20,12 @@ import {
   MapPin
 } from 'lucide-react';
 import ProtectedRoute from '@/components/ProtectedRoute';
+import { ConsentBanner, ConsentSection } from '@/components/ConsentPanel';
+import EligibilityCheck, { useEligibilityConfig } from '@/components/EligibilityCheck';
 
 const DonorDashboard = () => {
   const { data: session } = useSession();
+  const eligibilityConfig = useEligibilityConfig();
   const [activeTab, setActiveTab] = useState('overview');
   const [donationDrives, setDonationDrives] = useState([]);
   const [incomingRequests, setIncomingRequests] = useState([]);
@@ -332,6 +335,10 @@ const DonorDashboard = () => {
             </div>
           </div>
 
+          <div className="mb-6 empty:hidden">
+            <ConsentBanner onReview={() => setActiveTab('settings')} />
+          </div>
+
           {/* Navigation Tabs */}
           <div className="mb-8">
             <div className="flex space-x-1 bg-[var(--card-background)] p-1 rounded-lg border border-[var(--border-color)]">
@@ -339,7 +346,8 @@ const DonorDashboard = () => {
                 { id: 'overview', label: 'Overview', icon: Activity },
                 { id: 'drives', label: 'Donation Drives', icon: Users },
                 { id: 'requests', label: 'Incoming Requests', icon: Bell },
-                { id: 'settings', label: 'Emergency Settings', icon: Settings }
+                { id: 'settings', label: 'Emergency Settings', icon: Settings },
+                ...(eligibilityConfig.enabled ? [{ id: 'eligibility', label: 'Eligibility', icon: CheckCircle }] : [])
               ].map((tab) => (
                 <button
                   key={tab.id}
@@ -383,11 +391,15 @@ const DonorDashboard = () => {
               onRefreshRequests={fetchIncomingRequests}
             />
           )}
+          {activeTab === 'eligibility' && eligibilityConfig.enabled && <EligibilityCheck embedded />}
           {activeTab === 'settings' && (
-            <SettingsTab 
-              settings={criticalSettings} 
-              onUpdateSettings={updateCriticalSettings}
-            />
+            <div className="space-y-8">
+              <SettingsTab 
+                settings={criticalSettings} 
+                onUpdateSettings={updateCriticalSettings}
+              />
+              <ConsentSection />
+            </div>
           )}
         </div>
       </div>

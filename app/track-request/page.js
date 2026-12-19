@@ -2,6 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { useSession } from 'next-auth/react';
 import { Search, Clock, CheckCircle, XCircle, TriangleAlert, User, Phone, MapPin, Building2, MessageSquare, RefreshCw } from 'lucide-react';
+import ReplacementDonorInfo, { hasAssignedDonor } from '@/components/ReplacementDonorInfo';
 import { useToast } from '@/context/ToastContext';
 
 const TrackRequestPage = () => {
@@ -305,13 +306,11 @@ const TrackRequestPage = () => {
                 {(request.status === 'shortage_pending' || (request.status === 'accepted' && request.replacement_assignment_status === 'assigned')) && (
                   <div>
                     <h3 className="font-medium text-[var(--text-primary)] mb-3">Shortage Handling</h3>
-                    {request.replacement_assignment_status === 'assigned' && request.replacement_donor_id ? (
+                    {request.replacement_assignment_status === 'assigned' && hasAssignedDonor(request) ? (
                       <div className="bg-green-50 border border-green-200 rounded-lg p-3">
                         <p className="text-sm font-medium text-green-800 mb-2">✅ Replacement Donor Assigned</p>
                         <div className="space-y-1 text-sm text-green-700">
-                          <p><strong>Name:</strong> {request.replacement_donor_id?.user_id?.name || request.replacement_donor_id?.name || 'N/A'}</p>
-                          <p><strong>Email:</strong> {request.replacement_donor_id?.user_id?.email || request.replacement_donor_id?.email || 'N/A'}</p>
-                          <p><strong>Phone:</strong> {request.replacement_donor_id?.user_id?.mobile_number || request.replacement_donor_id?.mobile_number || 'N/A'}</p>
+                          <ReplacementDonorInfo request={request} />
                         </div>
                       </div>
                     ) : (
@@ -434,13 +433,11 @@ const TrackRequestPage = () => {
                   {(req.status === 'shortage_pending' || (req.status === 'accepted' && req.replacement_assignment_status === 'assigned')) && (
                     <div className="mt-4 bg-orange-50 border border-orange-200 rounded-lg p-3">
                       <h4 className="font-medium text-orange-800 mb-2">⚠️ Inventory Shortage</h4>
-                      {req.replacement_assignment_status === 'assigned' && req.replacement_donor_id ? (
+                      {req.replacement_assignment_status === 'assigned' && hasAssignedDonor(req) ? (
                         <div className="bg-green-100 border border-green-300 rounded p-3">
                           <p className="text-sm font-medium text-green-800 mb-1">✅ Replacement Donor Assigned</p>
                           <div className="text-sm text-green-700 space-y-1">
-                            <p><strong>Name:</strong> {req.replacement_donor_id?.user_id?.name || req.replacement_donor_id?.name || 'N/A'}</p>
-                            <p><strong>Email:</strong> {req.replacement_donor_id?.user_id?.email || req.replacement_donor_id?.email || 'N/A'}</p>
-                            <p><strong>Phone:</strong> {req.replacement_donor_id?.user_id?.mobile_number || req.replacement_donor_id?.mobile_number || 'N/A'}</p>
+                            <ReplacementDonorInfo request={req} />
                           </div>
                         </div>
                       ) : (

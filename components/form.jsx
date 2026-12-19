@@ -4,6 +4,7 @@ import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import { Heart, MapPin, Phone, Mail, User, Building, Calendar, Droplet, Users } from 'lucide-react';
 import { toast } from 'react-toastify';
+import { RegistrationConsent, useConsentConfig, useLanguage } from './ConsentPanel';
 
 // Geolocation Hook
 const useGeolocation = () => {
@@ -55,6 +56,11 @@ const DonorForm = ({ onSubmit, loading }) => {
     emergency_contact_mobile: ''
   });
   const [weightError, setWeightError] = useState('');
+  // Terms and Privacy consent: only when the consent feature is on. Required to register.
+  const consentConfig = useConsentConfig();
+  const [consentLanguage, setConsentLanguage] = useLanguage();
+  const [consentChecked, setConsentChecked] = useState(false);
+  const [showConsentError, setShowConsentError] = useState(false);
 
   const bloodTypes = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
 
@@ -80,8 +86,17 @@ const DonorForm = ({ onSubmit, loading }) => {
       setWeightError('You must weigh at least 50kg to be eligible as a donor.');
       return;
     }
+
+    if (consentConfig.enabled && !consentChecked) {
+      setShowConsentError(true);
+      return;
+    }
     
-    onSubmit(formData);
+    onSubmit(
+      consentConfig.enabled
+        ? { ...formData, consents: { personal_data: true }, consent_language: consentLanguage }
+        : formData
+    );
   };
 
   return (
@@ -245,9 +260,19 @@ const DonorForm = ({ onSubmit, loading }) => {
         </p>
       </div>
 
+      {consentConfig.enabled && (
+        <RegistrationConsent
+          checked={consentChecked}
+          onChange={setConsentChecked}
+          language={consentLanguage}
+          onLanguageChange={setConsentLanguage}
+          showError={showConsentError}
+        />
+      )}
+
       <button
         type="submit"
-        disabled={loading}
+        disabled={loading || (consentConfig.enabled && !consentChecked)}
         className={`w-full py-3 px-4 rounded-md text-white font-medium transition-colors ${
           loading
             ? 'bg-gray-400 cursor-not-allowed'

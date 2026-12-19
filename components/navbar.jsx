@@ -8,6 +8,7 @@ import { useUserRole } from "@/hooks/useUserRole";
 import {
   ArrowLeftRight,
   Activity,
+  ClipboardCheck,
   Building,
   Droplet,
   Heart,
@@ -34,6 +35,14 @@ const Navbar = () => {
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [dbRegistrationStatus, setDbRegistrationStatus] = useState(null);
   const [exchangeEnabled, setExchangeEnabled] = useState(false);
+  const [eligibilityEnabled, setEligibilityEnabled] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/eligibility/config')
+      .then((r) => r.json())
+      .then((d) => setEligibilityEnabled(Boolean(d.enabled)))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     fetch('/api/exchange/config')
@@ -299,6 +308,16 @@ const Navbar = () => {
                 </button>
               </Link>
             )}
+
+            {/* Eligibility checker: open to everyone, no login. Not for banks and hospitals. */}
+            {eligibilityEnabled && !isBloodBank && !isHospital && (
+              <Link href="/eligibility">
+                <button className={`flex items-center space-x-1.5 px-3 lg:px-4 py-2 lg:py-2.5 rounded-4xl text-sm lg:text-base font-medium transition-colors ${pathname === '/eligibility' ? 'text-[#ef4444] bg-[#ef4444]/5' : 'text-[var(--text-secondary)] hover:text-[#ef4444] hover:bg-[#ef4444]/5'}`}>
+                  <ClipboardCheck className="w-4 h-4 lg:w-5 lg:h-5" aria-hidden="true" />
+                  <span>Check Eligibility</span>
+                </button>
+              </Link>
+            )}
             
             {/* Role-based navigation items */}
             {navItems.map((item, index) => 
@@ -336,6 +355,16 @@ const Navbar = () => {
                 }`}>
                   <TriangleAlert className="w-5 h-5" aria-hidden="true" />
                   <span className="sr-only">Track Status</span>
+                </button>
+              </Link>
+            )}
+
+            {/* Eligibility checker: open to everyone, no login. Not for banks and hospitals. */}
+            {eligibilityEnabled && !isBloodBank && !isHospital && (
+              <Link href="/eligibility">
+                <button className={`flex items-center space-x-1 px-2 py-2 rounded-4xl text-sm font-medium transition-colors ${pathname === '/eligibility' ? 'text-[#ef4444] bg-[#ef4444]/5' : 'text-[var(--text-secondary)] hover:text-[#ef4444] hover:bg-[#ef4444]/5'}`}>
+                  <ClipboardCheck className="w-5 h-5" aria-hidden="true" />
+                  <span className="sr-only">Check Eligibility</span>
                 </button>
               </Link>
             )}
@@ -463,6 +492,16 @@ const Navbar = () => {
                   </button>
                 </Link>
               )}
+
+            {/* Eligibility checker: open to everyone, no login. Not for banks and hospitals. */}
+            {eligibilityEnabled && !isBloodBank && !isHospital && (
+              <Link href="/eligibility">
+                <button className={`flex items-center space-x-3 px-4 py-2.5 rounded-4xl text-base font-medium w-full text-left transition-colors ${pathname === '/eligibility' ? 'text-[#ef4444] bg-[#ef4444]/5' : 'text-[var(--text-secondary)] hover:text-[#ef4444] hover:bg-[#ef4444]/5'}`}>
+                  <ClipboardCheck className="w-5 h-5" aria-hidden="true" />
+                  <span>Check Eligibility</span>
+                </button>
+              </Link>
+            )}
               
               {/* Role-based navigation items */}
               {navItems.map((item, index) => renderMobileNavItem(item))}
