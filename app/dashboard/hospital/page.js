@@ -3,6 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { useSession } from 'next-auth/react';
 import { Hospital, Users, Activity, AlertTriangle, Package, TrendingUp } from 'lucide-react';
 import ProtectedRoute from '@/components/ProtectedRoute';
+import AccessLogLink from '@/components/AccessLogLink';
 import Link from 'next/link';
 
 const HospitalDashboard = () => {
@@ -83,6 +84,7 @@ const HospitalDashboard = () => {
               <h1 className="text-3xl font-bold text-[var(--text-primary)]">Hospital Dashboard</h1>
             </div>
             <p className="text-[var(--text-secondary)]">Welcome back, {session?.user?.name || session?.user?.email}!</p>
+            <AccessLogLink />
           </div>
 
         {/* Stats Cards */}

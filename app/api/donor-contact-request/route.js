@@ -5,6 +5,7 @@ import User from '@/models/user';
 import Doner from '@/models/Doner';
 import connectDB from '@/db/connectDB';
 import { getCooldownStatus, cooldownMessage } from '@/lib/donorEligibility.js';
+import { auditDonorAccess } from '@/lib/audit.js';
 
 export async function POST(request) {
   try {
@@ -75,6 +76,23 @@ export async function POST(request) {
     });
 
     await contactRequest.save();
+
+    // Record that this requester contacted the donor. If it cannot be recorded, undo the request.
+    try {
+      await auditDonorAccess({
+        action: 'donor_contacted',
+        user: requester,
+        donorIds: [donor._id],
+        meta: { where: 'contact_request' }
+      });
+    } catch (auditError) {
+      console.error('Audit write failed for contact request:', auditError.message);
+      await DonorContactRequest.deleteOne({ _id: contactRequest._id });
+      return NextResponse.json(
+        { error: 'Could not record this contact. Please try again.' },
+        { status: 503 }
+      );
+    }
 
     return NextResponse.json({
       message: 'Contact request sent successfully',
@@ -179,6 +197,22 @@ export async function GET(request) {
       .populate('requesterId', 'name email')
       .populate('donorId', 'name email mobile_number blood_type')
       .sort({ createdAt: -1 });
+
+    // The requester is shown each donor's mobile number here. Record it, and show nothing if it cannot be recorded.
+    try {
+      await auditDonorAccess({
+        action: 'donor_details_viewed',
+        user,
+        donorIds: requests.map((r) => r.donorId?._id).filter(Boolean),
+        meta: { where: 'contact_requests_sent' }
+      });
+    } catch (auditError) {
+      console.error('Audit write failed for sent contact requests:', auditError.message);
+      return NextResponse.json(
+        { error: 'Could not record access to donor details. Please try again.' },
+        { status: 503 }
+      );
+    }
 
     return NextResponse.json({ requests });
 

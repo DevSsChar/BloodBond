@@ -20,6 +20,7 @@ import {
   MapPin
 } from 'lucide-react';
 import ProtectedRoute from '@/components/ProtectedRoute';
+import { ConsentBanner, ConsentSection } from '@/components/ConsentPanel';
 
 const DonorDashboard = () => {
   const { data: session } = useSession();
@@ -332,6 +333,10 @@ const DonorDashboard = () => {
             </div>
           </div>
 
+          <div className="mb-6 empty:hidden">
+            <ConsentBanner onReview={() => setActiveTab('settings')} />
+          </div>
+
           {/* Navigation Tabs */}
           <div className="mb-8">
             <div className="flex space-x-1 bg-[var(--card-background)] p-1 rounded-lg border border-[var(--border-color)]">
@@ -384,10 +389,13 @@ const DonorDashboard = () => {
             />
           )}
           {activeTab === 'settings' && (
-            <SettingsTab 
-              settings={criticalSettings} 
-              onUpdateSettings={updateCriticalSettings}
-            />
+            <div className="space-y-8">
+              <SettingsTab 
+                settings={criticalSettings} 
+                onUpdateSettings={updateCriticalSettings}
+              />
+              <ConsentSection />
+            </div>
           )}
         </div>
       </div>

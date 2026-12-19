@@ -13,6 +13,7 @@ import { getFeatureFlags } from "@/lib/featureFlags.js";
 import { syncUnitsReportedFromInventory } from "@/lib/bloodbankStock.js";
 import { enqueueInventoryNudge, enqueueStaleDemandIfNeeded } from "@/lib/inventoryNudge.js";
 import { purgeAfterFor } from "@/lib/emergencyPurge.js";
+import { auditDonorAccess } from "@/lib/audit.js";
 
 const LOW_STOCK_THRESHOLD = Number(process.env.REPLACEMENT_LOW_STOCK_THRESHOLD || 5);
 const DIRE_SHORTAGE_THRESHOLD = Number(process.env.DIRE_SHORTAGE_THRESHOLD || 2);
@@ -50,6 +51,19 @@ async function createDonorReplacementNotification({ donor, bloodBank, request })
     title: "Urgent Replacement Donation Request",
     message: `${bloodBank?.name || "A blood bank"} requested your help to replenish inventory for an emergency ${request.blood_type} request (${request.units_required} unit(s)).`
   });
+}
+
+// Records that this user contacted the donor. Returns false when it could not be recorded.
+async function recordDonorContact(userId, donorId, where) {
+  try {
+    const actor = await User.findById(userId);
+    if (!actor) return false;
+    await auditDonorAccess({ action: "donor_contacted", user: actor, donorIds: [donorId], meta: { where } });
+    return true;
+  } catch (err) {
+    console.error("Audit write failed for donor contact:", err.message);
+    return false;
+  }
 }
 
 async function assignReplacementDonor({ request, bloodBank, requesterId, remainingUnits }) {
@@ -114,6 +128,11 @@ async function assignReplacementDonor({ request, bloodBank, requesterId, remaini
       urgencyLevel: "High",
       message
     });
+
+    if (!(await recordDonorContact(requesterId, donor._id, "auto_replacement"))) {
+      await DonorContactRequest.deleteOne({ _id: created._id });
+      continue;
+    }
 
     await createDonorReplacementNotification({ donor, bloodBank, request });
 
@@ -314,6 +333,22 @@ export async function GET(req) {
       })
       .sort({ requested_date: -1 });
 
+    // The list shows replacement donors' contact details. Record who was shown whose, and show nothing if it cannot be recorded.
+    try {
+      await auditDonorAccess({
+        action: "donor_details_viewed",
+        user,
+        donorIds: requests.map((r) => r.replacement_donor_id?._id).filter(Boolean),
+        meta: { where: "blood_requests" }
+      });
+    } catch (auditError) {
+      console.error("Audit write failed for request list:", auditError.message);
+      return NextResponse.json(
+        { error: "Could not record access to donor details. Please try again." },
+        { status: 503 }
+      );
+    }
+
     // Slip data is for the receiving blood bank only.
     const visible = user.role === 'bloodbank_admin'
       ? requests
@@ -487,6 +522,13 @@ export async function PUT(req) {
             urgencyLevel: "High",
             message
           });
+          if (!(await recordDonorContact(userId, donor._id, "shortage_replacement"))) {
+            await DonorContactRequest.deleteOne({ _id: contactRequest._id });
+            return NextResponse.json(
+              { error: "Could not record this contact. Please try again." },
+              { status: 503 }
+            );
+          }
           await createDonorReplacementNotification({ donor, bloodBank, request });
           shortageAssignmentResult = { donor, contactRequest, message };
         }
