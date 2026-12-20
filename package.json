@@ -20,7 +20,8 @@
     "check:masking": "node lib/donorMasking.selfcheck.js",
     "check:platelets": "node --experimental-default-type=module lib/platelets.selfcheck.js",
     "check:disaster-beta": "node --experimental-default-type=module lib/disasterBetaGate.selfcheck.js",
-    "check:disaster": "node --experimental-default-type=module lib/disaster.selfcheck.js"
+    "check:disaster": "node --experimental-default-type=module lib/disaster.selfcheck.js",
+    "check:tracking": "node --experimental-default-type=module lib/requestTracking.selfcheck.js"
   },
   "dependencies": {
     "@google/generative-ai": "^0.24.1",

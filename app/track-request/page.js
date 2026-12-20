@@ -3,6 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { useSession } from 'next-auth/react';
 import { Search, Clock, CheckCircle, XCircle, TriangleAlert, User, Phone, MapPin, Building2, MessageSquare, RefreshCw } from 'lucide-react';
 import ReplacementDonorInfo, { hasAssignedDonor } from '@/components/ReplacementDonorInfo';
+import RequestProgressCard from '@/components/RequestProgressCard';
 import { useToast } from '@/context/ToastContext';
 
 const TrackRequestPage = () => {
@@ -229,6 +230,8 @@ const TrackRequestPage = () => {
 
         {/* Request Details */}
         {request && (
+          <div className="space-y-4">
+            {request.tracking && <RequestProgressCard request={request} allowShare={status === 'authenticated'} />}
           <div className="bg-[var(--card-background)] rounded-lg shadow-sm border border-[var(--border-color)] p-6">
             <h2 className="text-xl font-semibold text-[var(--text-primary)] mb-6">Request Details</h2>
             
@@ -352,6 +355,7 @@ const TrackRequestPage = () => {
               </div>
             </div>
           </div>
+          </div>
         )}
 
         {/* Multiple Requests Results (for email search) */}
@@ -376,7 +380,9 @@ const TrackRequestPage = () => {
             {/* Request Cards */}
             <div className="grid gap-6">
               {searchResults.map((req, index) => (
-                <div key={req._id} className="bg-[var(--card-background)] rounded-lg shadow-sm border border-[var(--border-color)] p-6">
+                <div key={req._id} className="space-y-3">
+                  {req.tracking && <RequestProgressCard request={req} allowShare={status === 'authenticated'} />}
+                <div className="bg-[var(--card-background)] rounded-lg shadow-sm border border-[var(--border-color)] p-6">
                   <div className="flex items-center justify-between mb-4">
                     <h3 className="text-lg font-semibold text-[var(--text-primary)]">
                       Request #{index + 1}
@@ -464,6 +470,7 @@ const TrackRequestPage = () => {
                       )}
                     </div>
                   )}
+                </div>
                 </div>
               ))}
             </div>

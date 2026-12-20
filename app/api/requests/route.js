@@ -15,6 +15,8 @@ import { enqueueInventoryNudge, enqueueStaleDemandIfNeeded } from "@/lib/invento
 import { purgeAfterFor } from "@/lib/emergencyPurge.js";
 import { auditDonorAccess } from "@/lib/audit.js";
 import { maskRequest, viewerSeesDonorDetails } from "@/lib/donorMasking.js";
+import { buildTrackingProjection } from "@/lib/requestTracking.js";
+import { notifyRequestChange } from "@/lib/requestNotifier.js";
 
 const LOW_STOCK_THRESHOLD = Number(process.env.REPLACEMENT_LOW_STOCK_THRESHOLD || 5);
 const DIRE_SHORTAGE_THRESHOLD = Number(process.env.DIRE_SHORTAGE_THRESHOLD || 2);
@@ -354,8 +356,9 @@ export async function GET(req) {
     }
 
     // Slip data is for the receiving blood bank only.
+    const intuitive = getFeatureFlags().intuitiveTrackingEnabled;
     const visible = user.role === 'bloodbank_admin'
-      ? requests
+      ? requests.map((r) => (intuitive ? buildTrackingProjection(r, { maskPii: false }) : r))
       : requests.map((r) => {
           const o = r.toObject();
           delete o.slip_data;
@@ -363,7 +366,8 @@ export async function GET(req) {
           delete o.slip_id;
           delete o.verification_id;
           delete o.requester_verified_mobile;
-          return masking ? maskRequest(o, user.role) : o;
+          const masked = masking ? maskRequest(o, user.role) : o;
+          return intuitive ? buildTrackingProjection(masked, { maskPii: false }) : masked;
         });
 
     return NextResponse.json({ requests: visible }, { status: 200 });
@@ -558,8 +562,16 @@ export async function PUT(req) {
 
         const shortageRequest = await BloodRequest.findByIdAndUpdate(
           request_id,
-          updateDataParams,
+          {
+            ...updateDataParams,
+            tracking_step: shortageAssignmentResult ? 5 : 3,
+            tracking_updated_at: new Date()
+          },
           { new: true }
+        ).populate("bloodbank_id", "name address contact_number");
+
+        notifyRequestChange(shortageRequest).catch((err) =>
+          console.error("[tracking.notify_error]", { requestId: String(request_id), error: err.message })
         );
 
         if (featureFlags.strictInventoryGateEnabled) {
@@ -641,8 +653,11 @@ export async function PUT(req) {
       status,
       fulfilled_date: status === "accepted" ? (fulfilled_date || new Date()) : null,
       rejection_reason: status === "rejected" ? rejection_reason : null,
-      shortage_reason: status === "shortage_pending" ? rejection_reason || "Stock is currently unavailable." : null
+      shortage_reason: status === "shortage_pending" ? rejection_reason || "Stock is currently unavailable." : null,
+      tracking_updated_at: new Date()
     };
+    if (status === "accepted") updateData.tracking_step = 5;
+    if (status === "shortage_pending") updateData.tracking_step = 3;
 
     // Slip-backed requests: personal data is purged 24h after the request is over.
     if (request.slip_id && !request.pii_purged_at) {
@@ -670,6 +685,10 @@ export async function PUT(req) {
       request_id,
       updateData,
       { new: true }
+    ).populate("bloodbank_id", "name address contact_number");
+
+    notifyRequestChange(updatedRequest).catch((err) =>
+      console.error("[tracking.notify_error]", { requestId: String(request_id), error: err.message })
     );
     
     return NextResponse.json(

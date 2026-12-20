@@ -9,6 +9,7 @@ import { getToken } from "next-auth/jwt";
 import { getFeatureFlags } from "@/lib/featureFlags.js";
 import { rateLimited } from "@/lib/abuseGuard.js";
 import { trackingView, emergencyCheckView } from "@/lib/donorMasking.js";
+import { buildTrackingProjection } from "@/lib/requestTracking.js";
 
 export async function GET(req) {
   try {
@@ -19,14 +20,19 @@ export async function GET(req) {
     const id = searchParams.get("id");
     const userOnly = searchParams.get("userOnly") === "true"; // Flag to get only user's requests
     const checkEmergency = searchParams.get("checkEmergency") === "true"; // Flag to check if user has emergency requests
+    const lang = searchParams.get("lang");
     
     // Get JWT token to check if user is authenticated
     const token = await getToken({ req, secret: process.env.NEXTAUTH_SECRET });
 
+    const flags = getFeatureFlags();
     // With masking on, every branch returns tracking information only (no donor, requester, attendant,
     // emergency or location details), and anonymous lookups are rate limited.
-    const masking = getFeatureFlags().donorMaskingEnabled;
-    const view = (r) => (masking ? trackingView(r) : r);
+    const masking = flags.donorMaskingEnabled;
+    const view = (r) => {
+      if (flags.intuitiveTrackingEnabled) return buildTrackingProjection(r, { lang, maskPii: masking });
+      return masking ? trackingView(r) : r;
+    };
     if (masking && !token) {
       const wait = await rateLimited(req, "track-request", 30, 60 * 60 * 1000);
       if (wait) {

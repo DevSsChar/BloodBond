@@ -4,6 +4,7 @@ import { useSession } from 'next-auth/react';
 import Link from 'next/link';
 import { TriangleAlert, Clock, CheckCircle, XCircle, User, Phone, MapPin, Building2 } from 'lucide-react';
 import ReplacementDonorInfo, { hasAssignedDonor } from '@/components/ReplacementDonorInfo';
+import RequestProgressCard from '@/components/RequestProgressCard';
 import ProtectedRoute from '@/components/ProtectedRoute';
 
 const UserRequestsPage = () => {
@@ -155,6 +156,11 @@ const UserRequestsPage = () => {
                     </div>
 
                     {/* Status Message */}
+                    {request.tracking ? (
+                      <div className="mb-4">
+                        <RequestProgressCard request={request} allowShare={true} />
+                      </div>
+                    ) : (
                     <div className={`p-4 rounded-lg mb-4 ${
                       request.status === 'accepted' ? 'bg-green-50 border border-green-200' :
                       request.status === 'shortage_pending' ? 'bg-orange-50 border border-orange-200' :
@@ -170,6 +176,7 @@ const UserRequestsPage = () => {
                         {getStatusMessage(request)}
                       </p>
                     </div>
+                    )}
 
                     {/* Request Details */}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
