@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 const bloodInventorySchema = new mongoose.Schema({
   bloodbank_id: { type: mongoose.Schema.Types.ObjectId, ref: "BloodBank", required: true },
   blood_type: { type: String, required: true },
-  component: { type: String, enum: ["whole_blood", "rdp", "sdp"], default: "whole_blood" },
+  component: { type: String, enum: ["whole_blood", "rbc", "ffp", "rdp", "sdp"], default: "whole_blood" },
   storage_note: { type: String, default: null },
   units_available: { type: Number, required: true },
   date_of_entry: { type: Date, default: Date.now },
