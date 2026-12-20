@@ -20,8 +20,17 @@ const InventoryManagement = () => {
   const [loading, setLoading] = useState(true);
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
+  const [savingApheresis, setSavingApheresis] = useState(false);
+  const [apheresis, setApheresis] = useState({
+    has_apheresis_machine: false,
+    apheresis_slots_free: 0,
+    apheresis_kits_available: 0,
+    apheresis_donor_radius_km: 15,
+    sdp_charge_inr: ''
+  });
   const [formData, setFormData] = useState({
     blood_type: '',
+    component: 'whole_blood',
     units_available: '',
     expiry_date: ''
   });
@@ -38,6 +47,15 @@ const InventoryManagement = () => {
       if (response.ok) {
         const data = await response.json();
         setInventory(data.inventory || []);
+        if (data.apheresis) {
+          setApheresis({
+            has_apheresis_machine: Boolean(data.apheresis.has_apheresis_machine),
+            apheresis_slots_free: data.apheresis.apheresis_slots_free ?? 0,
+            apheresis_kits_available: data.apheresis.apheresis_kits_available ?? 0,
+            apheresis_donor_radius_km: data.apheresis.apheresis_donor_radius_km ?? 15,
+            sdp_charge_inr: data.apheresis.sdp_charge_inr ?? ''
+          });
+        }
       } else {
         console.error('Failed to fetch inventory');
       }
@@ -80,10 +98,49 @@ const InventoryManagement = () => {
     setEditingItem(item);
     setFormData({
       blood_type: item.blood_type,
+      component: item.component || 'whole_blood',
       units_available: item.units_available.toString(),
       expiry_date: new Date(item.expiry_date).toISOString().split('T')[0]
     });
     setShowAddForm(true);
+  };
+
+  const handleComponentChange = (component) => {
+    const next = { ...formData, component };
+    if ((component === 'rdp' || component === 'sdp') && !editingItem) {
+      const fiveDays = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000);
+      next.expiry_date = fiveDays.toISOString().split('T')[0];
+    }
+    setFormData(next);
+  };
+
+  const saveApheresisReadiness = async (e) => {
+    e.preventDefault();
+    setSavingApheresis(true);
+    try {
+      const res = await fetch('/api/inventory', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          has_apheresis_machine: apheresis.has_apheresis_machine,
+          apheresis_slots_free: Number(apheresis.apheresis_slots_free),
+          apheresis_kits_available: Number(apheresis.apheresis_kits_available),
+          apheresis_donor_radius_km: Number(apheresis.apheresis_donor_radius_km),
+          sdp_charge_inr: apheresis.sdp_charge_inr === '' ? null : Number(apheresis.sdp_charge_inr)
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || 'Failed to update apheresis readiness');
+      } else {
+        alert('Apheresis readiness saved');
+      }
+    } catch (err) {
+      console.error('Error saving apheresis readiness:', err);
+      alert('Failed to update apheresis readiness');
+    } finally {
+      setSavingApheresis(false);
+    }
   };
 
   const handleDelete = async (itemId) => {
@@ -109,7 +166,7 @@ const InventoryManagement = () => {
   };
 
   const resetForm = () => {
-    setFormData({ blood_type: '', units_available: '', expiry_date: '' });
+    setFormData({ blood_type: '', component: 'whole_blood', units_available: '', expiry_date: '' });
     setEditingItem(null);
     setShowAddForm(false);
   };
@@ -220,6 +277,82 @@ const InventoryManagement = () => {
             </div>
           </div>
 
+          {/* Apheresis / Platelet Surge Readiness */}
+          <form
+            onSubmit={saveApheresisReadiness}
+            className="bg-[var(--card-background)] p-6 rounded-lg border border-[var(--border-color)] mb-8"
+          >
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h2 className="text-lg font-semibold text-[var(--text-primary)]">Apheresis Readiness (SDP Platelets)</h2>
+                <p className="text-xs text-[var(--text-secondary)]">
+                  Report machine, slots, kits, donor alert radius, and SDP charge (max ₹11,000 cap). Platelets store at 20–24°C with gentle agitation (~5 days).
+                </p>
+              </div>
+              <button
+                type="submit"
+                disabled={savingApheresis}
+                className="px-4 py-2 bg-[#ef4444] text-white text-sm rounded-lg hover:bg-[#ef4444]/90 disabled:opacity-50"
+              >
+                {savingApheresis ? 'Saving...' : 'Save Readiness'}
+              </button>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-5 gap-4 items-end">
+              <label className="flex items-center space-x-2 text-sm text-[var(--text-primary)]">
+                <input
+                  type="checkbox"
+                  checked={apheresis.has_apheresis_machine}
+                  onChange={(e) => setApheresis({ ...apheresis, has_apheresis_machine: e.target.checked })}
+                  className="h-4 w-4 accent-[#ef4444]"
+                />
+                <span>Apheresis machine</span>
+              </label>
+              <div>
+                <label className="block text-xs text-[var(--text-secondary)] mb-1">Free Slots</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={apheresis.apheresis_slots_free}
+                  onChange={(e) => setApheresis({ ...apheresis, apheresis_slots_free: e.target.value })}
+                  className="w-full p-2 border border-[var(--border-color)] rounded bg-[var(--background)] text-[var(--text-primary)]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-[var(--text-secondary)] mb-1">Kits in Stock</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={apheresis.apheresis_kits_available}
+                  onChange={(e) => setApheresis({ ...apheresis, apheresis_kits_available: e.target.value })}
+                  className="w-full p-2 border border-[var(--border-color)] rounded bg-[var(--background)] text-[var(--text-primary)]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-[var(--text-secondary)] mb-1">Donor Alert Radius (km)</label>
+                <input
+                  type="number"
+                  min="1"
+                  max="100"
+                  value={apheresis.apheresis_donor_radius_km}
+                  onChange={(e) => setApheresis({ ...apheresis, apheresis_donor_radius_km: e.target.value })}
+                  className="w-full p-2 border border-[var(--border-color)] rounded bg-[var(--background)] text-[var(--text-primary)]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-[var(--text-secondary)] mb-1">SDP Charge (₹, max 11,000)</label>
+                <input
+                  type="number"
+                  min="0"
+                  max="11000"
+                  value={apheresis.sdp_charge_inr}
+                  onChange={(e) => setApheresis({ ...apheresis, sdp_charge_inr: e.target.value })}
+                  placeholder="<= 11000"
+                  className="w-full p-2 border border-[var(--border-color)] rounded bg-[var(--background)] text-[var(--text-primary)]"
+                />
+              </div>
+            </div>
+          </form>
+
           {/* Inventory Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
             {bloodTypes.map(bloodType => (
@@ -245,7 +378,14 @@ const InventoryManagement = () => {
                           : 'border-[var(--border-color)] bg-[var(--background)]'
                       }`}>
                         <div className="flex items-center justify-between">
-                          <span className="text-sm font-medium">{item.units_available} units</span>
+                          <div className="flex items-center space-x-2">
+                            <span className="text-sm font-medium">{item.units_available} units</span>
+                            {item.component && item.component !== 'whole_blood' && (
+                              <span className="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-amber-100 text-amber-800 uppercase">
+                                {item.component}
+                              </span>
+                            )}
+                          </div>
                           <div className="flex items-center space-x-1">
                             <button
                               onClick={() => handleEdit(item)}
@@ -273,6 +413,11 @@ const InventoryManagement = () => {
                             {new Date(item.expiry_date).toLocaleDateString()}
                           </span>
                         </div>
+                        {item.component && item.component !== 'whole_blood' && (
+                          <p className="text-[10px] text-[var(--text-secondary)] mt-1">
+                            {item.storage_note || '20–24°C with gentle agitation'}
+                          </p>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -315,6 +460,26 @@ const InventoryManagement = () => {
                         <option key={type} value={type}>{type}</option>
                       ))}
                     </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-[var(--text-primary)] mb-2">
+                      Component
+                    </label>
+                    <select
+                      value={formData.component}
+                      onChange={(e) => handleComponentChange(e.target.value)}
+                      className="w-full p-3 border border-[var(--border-color)] rounded-lg bg-[var(--background)] text-[var(--text-primary)] focus:ring-2 focus:ring-[#ef4444] focus:border-transparent"
+                    >
+                      <option value="whole_blood">Whole Blood</option>
+                      <option value="rdp">RDP (Random Donor Platelets, ~5d)</option>
+                      <option value="sdp">SDP (Single Donor Platelets, ~5d)</option>
+                    </select>
+                    {(formData.component === 'rdp' || formData.component === 'sdp') && (
+                      <p className="text-xs text-amber-600 mt-1">
+                        Store at 20–24°C with gentle agitation. Expiry defaults to +5 days.
+                      </p>
+                    )}
                   </div>
 
                   <div>

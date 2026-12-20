@@ -13,6 +13,7 @@ import {
     XCircle
 } from 'lucide-react';
 import { useSession } from 'next-auth/react';
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
 const HospitalRequestAcceptance = () => {
@@ -135,6 +136,12 @@ const HospitalRequestAcceptance = () => {
                 </p>
               </div>
             </div>
+            <Link
+              href="/platelets"
+              className="px-4 py-2 rounded-lg bg-[#ef4444] text-white text-sm font-medium hover:bg-[#ef4444]/90"
+            >
+              Track Platelets
+            </Link>
           </div>
 
           {/* Requests List */}

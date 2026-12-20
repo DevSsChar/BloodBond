@@ -249,7 +249,26 @@ const TrackRequestPage = () => {
                       <Building2 className="w-4 h-4 text-[var(--text-secondary)]" />
                       <span className="text-sm text-[var(--text-secondary)]">Blood Type:</span>
                       <span className="text-sm font-semibold text-[#ef4444]">{request.blood_type}</span>
+                      {request.component && request.component !== 'whole_blood' && (
+                        <span className="px-2 py-0.5 text-xs font-semibold rounded bg-amber-100 text-amber-800 uppercase">
+                          {request.component}
+                        </span>
+                      )}
                     </div>
+                    {request.component && request.component !== 'whole_blood' && (
+                      <div className="text-xs text-[var(--text-secondary)] space-y-1 bg-amber-50/60 dark:bg-amber-900/10 border border-amber-200 rounded p-2.5">
+                        {request.needed_by && (
+                          <div>Needed by: <strong>{formatDate(request.needed_by)}</strong></div>
+                        )}
+                        <div>Transport: <strong>{request.transport_note || 'Store at 20–24°C with gentle agitation'}</strong></div>
+                        {request.charge_inr !== null && request.charge_inr !== undefined && (
+                          <div>Charge: <strong>₹{Number(request.charge_inr).toLocaleString('en-IN')}</strong> (cap ₹11,000)</div>
+                        )}
+                        {request.issued_at && (
+                          <div className="text-green-700 font-medium">Issued: {formatDate(request.issued_at)}</div>
+                        )}
+                      </div>
+                    )}
                     <div className="flex items-center gap-2">
                       <MapPin className="w-4 h-4 text-[var(--text-secondary)]" />
                       <span className="text-sm text-[var(--text-secondary)]">Units Required:</span>

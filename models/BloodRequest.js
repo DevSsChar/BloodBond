@@ -5,6 +5,12 @@ const bloodRequestSchema = new mongoose.Schema({
   requested_by_hospital: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null }, // hospital is also a user
   bloodbank_id: { type: mongoose.Schema.Types.ObjectId, ref: "BloodBank", required: true },
   blood_type: { type: String, required: true },
+  component: { type: String, enum: ["whole_blood", "rdp", "sdp"], default: "whole_blood" },
+  needed_by: { type: Date, default: null },
+  doctor_order_confirmed: { type: Boolean, default: false },
+  charge_inr: { type: Number, default: null, min: 0, max: 11000 },
+  transport_note: { type: String, default: null },
+  issued_at: { type: Date, default: null },
   units_required: { type: Number, required: true },
   request_type: { type: String, enum: ["normal", "emergency"], default: "emergency" },
   status: { type: String, enum: ["pending", "accepted", "rejected", "shortage_pending"], default: "pending" },

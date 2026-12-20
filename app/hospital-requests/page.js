@@ -16,6 +16,7 @@ import {
   XCircle
 } from 'lucide-react';
 import { useSession } from 'next-auth/react';
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
 const HospitalRequests = () => {
@@ -36,6 +37,8 @@ const HospitalRequests = () => {
     message: ''
   });
   const [searchRadius, setSearchRadius] = useState(10);
+  const [plateletOutcome, setPlateletOutcome] = useState(null); // { request, stock_check, centres }
+  const [alertingWave, setAlertingWave] = useState(false);
   const [hospitalLocation, setHospitalLocation] = useState({
     latitude: null,
     longitude: null,
@@ -45,6 +48,12 @@ const HospitalRequests = () => {
     bloodbank_id: '',
     request_type: 'patient',
     blood_type: '',
+    component: 'whole_blood',
+    needed_by: '',
+    doctor_order_confirmed: false,
+    platelet_count: '',
+    has_bleeding: false,
+    patient_sex: '',
     units_requested: '',
     urgency_level: 'medium',
     patient_details: {
@@ -178,7 +187,32 @@ const HospitalRequests = () => {
       });
 
       if (response.ok) {
+        const created = await response.json();
         success('Blood request submitted successfully');
+        if (created.stock_check?.needs_apheresis) {
+          let centres = [];
+          try {
+            const matchRes = await fetch('/api/platelets/match-centre', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                latitude: hospitalLocation.latitude,
+                longitude: hospitalLocation.longitude
+              })
+            });
+            if (matchRes.ok) {
+              const matchData = await matchRes.json();
+              centres = matchData.centres || [];
+            }
+          } catch (matchErr) {
+            console.error('Error matching apheresis centres:', matchErr);
+          }
+          setPlateletOutcome({
+            request: created.request,
+            stock_check: created.stock_check,
+            centres
+          });
+        }
         setShowRequestForm(false);
         resetForm();
         fetchRequests();
@@ -191,11 +225,41 @@ const HospitalRequests = () => {
     }
   };
 
+  const alertSdpWave = async (hospitalRequestId, centreId) => {
+    setAlertingWave(true);
+    try {
+      const res = await fetch('/api/platelets/alert-wave', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hospitalRequestId, centreId })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        error(data.error || 'Failed to alert donors');
+      } else if (data.alerted_count === 0) {
+        error(data.message || 'Alerted 0 eligible donors.');
+      } else {
+        success(`Wave ${data.wave}: alerted ${data.alerted_count} eligible donor(s) within ${data.radius_km} km`);
+        setPlateletOutcome(null);
+      }
+    } catch (err) {
+      error('Failed to alert donors');
+    } finally {
+      setAlertingWave(false);
+    }
+  };
+
   const resetForm = () => {
     setFormData({
       bloodbank_id: '',
       request_type: 'patient',
       blood_type: '',
+      component: 'whole_blood',
+      needed_by: '',
+      doctor_order_confirmed: false,
+      platelet_count: '',
+      has_bleeding: false,
+      patient_sex: '',
       units_requested: '',
       urgency_level: 'medium',
       patient_details: {
@@ -316,14 +380,73 @@ const HospitalRequests = () => {
                 <p className="text-[var(--text-secondary)]">Request blood units from blood banks</p>
               </div>
             </div>
-            <button
-              onClick={() => setShowRequestForm(true)}
-              className="flex items-center space-x-2 bg-[#ef4444] text-white px-6 py-3 rounded-lg hover:bg-[#ef4444]/90 transition-colors"
-            >
-              <Plus className="h-5 w-5" />
-              <span>New Request</span>
-            </button>
+            <div className="flex items-center space-x-3">
+              <Link
+                href="/platelets"
+                className="px-4 py-3 rounded-lg border border-[var(--border-color)] bg-[var(--card-background)] text-[var(--text-primary)] text-sm font-medium hover:opacity-90"
+              >
+                Track Platelets
+              </Link>
+              <button
+                onClick={() => setShowRequestForm(true)}
+                className="flex items-center space-x-2 bg-[#ef4444] text-white px-6 py-3 rounded-lg hover:bg-[#ef4444]/90 transition-colors"
+              >
+                <Plus className="h-5 w-5" />
+                <span>New Request</span>
+              </button>
+            </div>
           </div>
+
+          {/* Platelet Surge Match Result Banner */}
+          {plateletOutcome && (
+            <div className="mb-6 p-5 rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-900/20">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <h3 className="text-lg font-semibold text-amber-900 dark:text-amber-200">
+                    Platelet Stock Check (10 km): Short for {plateletOutcome.request?.blood_type} SDP
+                  </h3>
+                  <p className="text-sm text-amber-800 dark:text-amber-300 mt-1">
+                    Found <strong>{plateletOutcome.stock_check?.found_units ?? 0}</strong> matching SDP unit(s) and{' '}
+                    <strong>{plateletOutcome.stock_check?.nearby_rdp_units ?? 0}</strong> RDP unit(s) within{' '}
+                    {plateletOutcome.stock_check?.radius_km ?? 10} km. Alert apheresis-ready donors at a ready centre below.
+                  </p>
+                </div>
+                <button
+                  onClick={() => setPlateletOutcome(null)}
+                  className="text-xs text-amber-800 underline"
+                >
+                  Dismiss
+                </button>
+              </div>
+              {plateletOutcome.centres?.length > 0 ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mt-4">
+                  {plateletOutcome.centres.map((c) => (
+                    <div key={c._id} className="p-3 rounded-lg bg-[var(--card-background)] border border-[var(--border-color)] flex items-center justify-between gap-3">
+                      <div className="text-sm">
+                        <div className="font-semibold text-[var(--text-primary)]">{c.name}</div>
+                        <div className="text-xs text-[var(--text-secondary)]">
+                          {c.distance_km !== null ? `${c.distance_km} km · ` : ''}
+                          {c.apheresis_slots_free} slot(s) · {c.apheresis_kits_available} kit(s) · radius {c.apheresis_donor_radius_km} km
+                          {c.sdp_charge_inr !== null ? ` · ₹${c.sdp_charge_inr.toLocaleString('en-IN')}` : ''}
+                        </div>
+                      </div>
+                      <button
+                        disabled={alertingWave}
+                        onClick={() => alertSdpWave(plateletOutcome.request._id, c._id)}
+                        className="px-3 py-1.5 rounded bg-[#ef4444] text-white text-xs font-medium hover:bg-[#ef4444]/90 disabled:opacity-50 whitespace-nowrap"
+                      >
+                        {alertingWave ? 'Alerting...' : 'Alert Wave 1 (6)'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-sm text-amber-800 mt-3">
+                  No apheresis-capable centre with a free slot and kits in stock was found yet. Ask a blood bank to enable Apheresis Readiness in Inventory.
+                </p>
+              )}
+            </div>
+          )}
 
           {/* Request Form Modal */}
           {showRequestForm && (
@@ -550,6 +673,89 @@ const HospitalRequests = () => {
                       )}
                     </div>
                   )}
+
+                  {/* Component Selection (Whole Blood / RDP / SDP) */}
+                  <div className="space-y-3 p-4 rounded-lg border border-[var(--border-color)] bg-[var(--background)]">
+                    <label className="block text-sm font-medium text-[var(--text-primary)]">
+                      Component
+                    </label>
+                    <select
+                      value={formData.component}
+                      onChange={(e) => setFormData({ ...formData, component: e.target.value })}
+                      className="w-full px-4 py-3 border border-[var(--border-color)] rounded-lg bg-[var(--card-background)] text-[var(--text-primary)]"
+                    >
+                      <option value="whole_blood">Whole Blood</option>
+                      <option value="rdp">RDP (Random Donor Platelets)</option>
+                      <option value="sdp">SDP (Single Donor Platelets — Apheresis)</option>
+                    </select>
+                    {(formData.component === 'rdp' || formData.component === 'sdp') && (
+                      <div className="space-y-3 text-sm">
+                        <div className="p-3 rounded bg-blue-50 dark:bg-blue-900/20 border border-blue-200 text-blue-800 dark:text-blue-200">
+                          A low count alone doesn&apos;t always need a transfusion; your doctor will decide.
+                        </div>
+                        <label className="flex items-start space-x-2 text-[var(--text-primary)]">
+                          <input
+                            type="checkbox"
+                            checked={formData.doctor_order_confirmed}
+                            onChange={(e) => setFormData({ ...formData, doctor_order_confirmed: e.target.checked })}
+                            className="h-4 w-4 mt-0.5 accent-[#ef4444]"
+                            required
+                          />
+                          <span>Doctor&apos;s written order/prescription confirmed *</span>
+                        </label>
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                          <div>
+                            <label className="block text-xs text-[var(--text-secondary)] mb-1">Needed By *</label>
+                            <input
+                              type="datetime-local"
+                              value={formData.needed_by}
+                              onChange={(e) => setFormData({ ...formData, needed_by: e.target.value })}
+                              className="w-full px-3 py-2 border border-[var(--border-color)] rounded-lg bg-[var(--card-background)] text-[var(--text-primary)]"
+                              required
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs text-[var(--text-secondary)] mb-1">Platelet Count (optional)</label>
+                            <input
+                              type="number"
+                              min="0"
+                              value={formData.platelet_count}
+                              onChange={(e) => setFormData({ ...formData, platelet_count: e.target.value })}
+                              placeholder="e.g. 8000"
+                              className="w-full px-3 py-2 border border-[var(--border-color)] rounded-lg bg-[var(--card-background)] text-[var(--text-primary)]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs text-[var(--text-secondary)] mb-1">Patient Sex</label>
+                            <select
+                              value={formData.patient_sex}
+                              onChange={(e) => setFormData({ ...formData, patient_sex: e.target.value })}
+                              className="w-full px-3 py-2 border border-[var(--border-color)] rounded-lg bg-[var(--card-background)] text-[var(--text-primary)]"
+                            >
+                              <option value="">Not specified</option>
+                              <option value="male">Male</option>
+                              <option value="female">Female</option>
+                              <option value="other">Other</option>
+                            </select>
+                          </div>
+                        </div>
+                        <label className="flex items-center space-x-2 text-[var(--text-primary)]">
+                          <input
+                            type="checkbox"
+                            checked={formData.has_bleeding}
+                            onChange={(e) => setFormData({ ...formData, has_bleeding: e.target.checked })}
+                            className="h-4 w-4 accent-[#ef4444]"
+                          />
+                          <span>Active bleeding reported</span>
+                        </label>
+                        {formData.blood_type?.endsWith('-') && formData.patient_sex === 'female' && (
+                          <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded p-2">
+                            Rh-negative women of child-bearing age need Rh-negative platelets or an anti-D injection.
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
 
                   {/* Urgency Level */}
                   <div>

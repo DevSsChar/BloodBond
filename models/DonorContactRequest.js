@@ -15,6 +15,24 @@ const donorContactRequestSchema = new mongoose.Schema({
     type: String,
     required: true
   },
+  component: {
+    type: String,
+    enum: ['whole_blood', 'sdp'],
+    default: 'whole_blood'
+  },
+  hospitalRequestId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'HospitalRequest',
+    default: null
+  },
+  wave: {
+    type: Number,
+    default: 1
+  },
+  standby_until: {
+    type: Date,
+    default: null
+  },
   urgencyLevel: {
     type: String,
     enum: ['Low', 'Medium', 'High', 'Critical'],
@@ -26,7 +44,7 @@ const donorContactRequestSchema = new mongoose.Schema({
   },
   status: {
     type: String,
-    enum: ['pending', 'accepted', 'rejected', 'expired', 'completed', 'no_show'],
+    enum: ['pending', 'accepted', 'standby', 'rejected', 'expired', 'completed', 'no_show'],
     default: 'pending'
   },
   requestDate: {

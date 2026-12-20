@@ -25,7 +25,11 @@ export async function POST(req) {
       units_donated = 1,
       donated_at = null,
       add_to_inventory = false,
-      expiry_date = null
+      expiry_date = null,
+      component = "whole_blood",
+      platelet_count_pre_check = null,
+      hemoglobin_pre_check = null,
+      medication_check_passed = null
     } = body;
 
     if (!donor_id) {
@@ -52,7 +56,11 @@ export async function POST(req) {
       recordedByUserId: auth.userId,
       source: "walk_in",
       addToInventory: Boolean(add_to_inventory),
-      inventoryExpiryDate: expiry_date
+      inventoryExpiryDate: expiry_date,
+      component,
+      plateletCountPreCheck: platelet_count_pre_check,
+      hemoglobinPreCheck: hemoglobin_pre_check,
+      medicationCheckPassed: medication_check_passed
     });
 
     return NextResponse.json(

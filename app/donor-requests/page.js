@@ -52,7 +52,8 @@ const DonorRequests = () => {
       });
 
       if (response.ok) {
-        alert(`Request ${action}ed successfully!`);
+        const data = await response.json();
+        alert(data.message || `Request ${action}ed successfully!`);
         fetchRequests(); // Refresh the list
       } else {
         const errorData = await response.json();
@@ -136,13 +137,18 @@ const DonorRequests = () => {
                       </div>
                       
                       <div className="flex items-center space-x-2">
+                        {request.component === 'sdp' && (
+                          <span className="px-2 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">
+                            SDP · 60–90 min
+                          </span>
+                        )}
                         <span className={`px-2 py-1 rounded-full text-xs font-medium ${getUrgencyColor(request.urgencyLevel)}`}>
                           {request.urgencyLevel}
                         </span>
                         <div className="flex items-center space-x-1">
                           <StatusIcon className="h-4 w-4 text-[var(--text-secondary)]" />
                           <span className="text-sm text-[var(--text-secondary)] capitalize">
-                            {request.status}
+                            {request.status === 'standby' ? 'Standby (24h)' : request.status}
                           </span>
                         </div>
                       </div>
@@ -188,6 +194,13 @@ const DonorRequests = () => {
                           <CheckCircle className="h-4 w-4" />
                           <span>Accept</span>
                         </button>
+                      </div>
+                    )}
+
+                    {request.status === 'standby' && (
+                      <div className="bg-amber-50 border border-amber-200 p-3 rounded-lg mb-3 text-sm text-amber-800">
+                        Thank you for stepping up! Another donor confirmed first, so you are on standby
+                        {request.standby_until ? ` until ${new Date(request.standby_until).toLocaleString()}` : ' for 24 hours'}.
                       </div>
                     )}
 

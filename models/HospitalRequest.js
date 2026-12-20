@@ -21,6 +21,60 @@ const hospitalRequestSchema = new mongoose.Schema({
     enum: ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'],
     required: true
   },
+  component: {
+    type: String,
+    enum: ['whole_blood', 'rdp', 'sdp'],
+    default: 'whole_blood'
+  },
+  needed_by: {
+    type: Date,
+    default: null
+  },
+  doctor_order_confirmed: {
+    type: Boolean,
+    default: false
+  },
+  platelet_count: {
+    type: Number,
+    default: null
+  },
+  has_bleeding: {
+    type: Boolean,
+    default: false
+  },
+  patient_sex: {
+    type: String,
+    enum: ['male', 'female', 'other', null],
+    default: null
+  },
+  rh_warning: {
+    type: String,
+    default: null
+  },
+  matched_centre_id: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'BloodBank',
+    default: null
+  },
+  assigned_donor_id: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Donor',
+    default: null
+  },
+  charge_inr: {
+    type: Number,
+    default: null,
+    min: 0,
+    max: 11000
+  },
+  transport_note: {
+    type: String,
+    default: null
+  },
+  issued_at: {
+    type: Date,
+    default: null
+  },
   units_requested: {
     type: Number,
     required: true,
