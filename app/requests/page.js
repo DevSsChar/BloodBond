@@ -7,6 +7,7 @@ import ReplacementDonorInfo, { hasAssignedDonor } from '@/components/Replacement
 import ProtectedRoute from '@/components/ProtectedRoute';
 import { useToast } from '@/context/ToastContext';
 import SlipVerificationPanel from '@/components/SlipVerificationPanel';
+import TrackingStepControl from '@/components/TrackingStepControl';
 
 const BloodRequestsPage = () => {
   const { data: session } = useSession();
@@ -482,20 +483,30 @@ const BloodRequestsPage = () => {
 
                     {/* Action buttons for blood bank admins */}
                     {session?.user?.role === 'bloodbank_admin' && (request.status === 'pending' || request.status === 'shortage_pending') && (
-                      <div className="flex space-x-2 pt-4 border-t border-[var(--border-color)]">
-                        <button
-                          onClick={() => handleAction(request, 'accepted')}
-                          className="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded text-sm font-medium transition-colors"
-                        >
-                          Accept Request
-                        </button>
-                        <button
-                          onClick={() => handleAction(request, 'rejected')}
-                          className="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded text-sm font-medium transition-colors"
-                        >
-                          Reject Request
-                        </button>
-                      </div>
+                      <>
+                        <TrackingStepControl
+                          request={request}
+                          onUpdated={() => {
+                            success('Tracking progress updated');
+                            fetchRequests();
+                          }}
+                          onError={(msg) => error(msg)}
+                        />
+                        <div className="flex space-x-2 pt-4 border-t border-[var(--border-color)]">
+                          <button
+                            onClick={() => handleAction(request, 'accepted')}
+                            className="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded text-sm font-medium transition-colors"
+                          >
+                            Accept Request
+                          </button>
+                          <button
+                            onClick={() => handleAction(request, 'rejected')}
+                            className="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded text-sm font-medium transition-colors"
+                          >
+                            Reject Request
+                          </button>
+                        </div>
+                      </>
                     )}
                   </div>
                 ))}

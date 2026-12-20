@@ -52,10 +52,24 @@ const bloodRequestSchema = new mongoose.Schema({
   slip_flags: { type: [String], default: [] },
   bb_verification_status: { type: String, enum: ["unverified", "call_verified", "failed"], default: "unverified" },
   purge_after: { type: Date, default: null },
-  pii_purged_at: { type: Date, default: null }
+  pii_purged_at: { type: Date, default: null },
+  // Intuitive request tracking (backward-compatible optional fields)
+  tracking_step: { type: Number, min: 1, max: 5, default: null },
+  tracking_updated_at: { type: Date, default: null },
+  next_action_owner: { type: String, enum: ["family", "bank", "none"], default: null },
+  next_action_text: { type: String, default: null },
+  next_action_due_at: { type: Date, default: null },
+  eta_at: { type: Date, default: null },
+  preferred_language: { type: String, default: "en" },
+  last_notified_signature: { type: String, default: null },
+  last_notified_at: { type: Date, default: null },
+  share_token_hash: { type: String, default: null },
+  share_token_expires_at: { type: Date, default: null },
+  share_token_revoked_at: { type: Date, default: null }
 });
 
 bloodRequestSchema.index({ purge_after: 1, pii_purged_at: 1 });
+bloodRequestSchema.index({ share_token_hash: 1 }, { sparse: true });
 
 // Re-register so a schema edit takes effect on hot reload (otherwise new fields are silently dropped).
 if (mongoose.models.BloodRequest) delete mongoose.models.BloodRequest;

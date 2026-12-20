@@ -32,9 +32,10 @@ export const RequestTrackingProvider = ({ children }) => {
 
           if (response.ok) {
             const data = await response.json();
-            if (data.request) {
+            const first = data.request || data.requests?.[0];
+            if (first) {
               setHasSubmittedRequest(true);
-              setLatestRequestId(data.request._id);
+              setLatestRequestId(first._id);
               setUserEmail(session.user.email);
             }
           }
