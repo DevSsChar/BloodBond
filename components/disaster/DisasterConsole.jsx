@@ -171,6 +171,35 @@ export default function DisasterConsole({ session, onLogout }) {
     }
   };
 
+  const applyMapLink = (value, setLink, setForm) => {
+    setLink(value);
+    const parsed = parseLocationLink(value);
+    if (parsed) {
+      setForm((prev) => ({ ...prev, lat: parsed.lat, lng: parsed.lng }));
+      setError("");
+      setNotice(`Location detected: ${parsed.lat}, ${parsed.lng}`);
+    }
+  };
+
+  const useCurrentLocation = (setLink, setForm) => {
+    if (!navigator.geolocation) {
+      setError("Location access is not supported in this browser. Paste a Google Maps link instead.");
+      return;
+    }
+    setError("");
+    setNotice("Getting your current location…");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = pos.coords.latitude.toFixed(4);
+        const lng = pos.coords.longitude.toFixed(4);
+        setForm((prev) => ({ ...prev, lat, lng }));
+        setLink(`${lat}, ${lng}`);
+        setNotice(`Location set from GPS: ${lat}, ${lng}`);
+      },
+      () => setError("Could not read your location. Allow location permission or paste a Google Maps link.")
+    );
+  };
+
   const handleTriggerEvent = (e) => {
     e.preventDefault();
     runAction(async () => {
@@ -348,23 +377,57 @@ export default function DisasterConsole({ session, onLogout }) {
 
         {/* Trigger New Event Form */}
         {showTrigger && (
-          <form onSubmit={handleTriggerEvent} className="rounded-xl bg-white dark:bg-gray-900 border border-red-200 dark:border-red-900 p-4 space-y-3">
+          <form onSubmit={handleTriggerEvent} className="rounded-xl bg-white dark:bg-gray-900 border border-red-200 dark:border-red-900 p-4 space-y-4">
             <h2 className="font-semibold text-sm">Trigger Disaster Mode</h2>
-            <div className="grid grid-cols-1 md:grid-cols-6 gap-2 text-sm">
-              <input required value={evForm.title} onChange={(e) => setEvForm({ ...evForm, title: e.target.value })} placeholder="Incident title" className="md:col-span-2 rounded-lg border px-3 py-2 dark:bg-gray-800 dark:border-gray-700" />
-              <select value={evForm.type} onChange={(e) => setEvForm({ ...evForm, type: e.target.value })} className="rounded-lg border px-2 py-2 dark:bg-gray-800 dark:border-gray-700">
-                <option value="accident">Accident</option>
-                <option value="flood">Flood</option>
-                <option value="outbreak">Outbreak</option>
-                <option value="other">Other</option>
-              </select>
-              <input required value={evForm.lat} onChange={(e) => setEvForm({ ...evForm, lat: e.target.value })} placeholder="Lat" className="rounded-lg border px-3 py-2 dark:bg-gray-800 dark:border-gray-700" />
-              <input required value={evForm.lng} onChange={(e) => setEvForm({ ...evForm, lng: e.target.value })} placeholder="Lng" className="rounded-lg border px-3 py-2 dark:bg-gray-800 dark:border-gray-700" />
-              <input type="number" min="1" max="300" value={evForm.radius_km} onChange={(e) => setEvForm({ ...evForm, radius_km: e.target.value })} placeholder="Radius km" className="rounded-lg border px-3 py-2 dark:bg-gray-800 dark:border-gray-700" />
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-sm">
+              <div className="md:col-span-2">
+                <label className="block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1">Incident Title</label>
+                <input required value={evForm.title} onChange={(e) => setEvForm({ ...evForm, title: e.target.value })} placeholder="e.g., Bus accident near Kochi" className="w-full rounded-lg border px-3 py-2 dark:bg-gray-800 dark:border-gray-700" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1">Event Type</label>
+                <select value={evForm.type} onChange={(e) => setEvForm({ ...evForm, type: e.target.value })} className="w-full rounded-lg border px-2 py-2 dark:bg-gray-800 dark:border-gray-700">
+                  <option value="accident">Accident</option>
+                  <option value="flood">Flood</option>
+                  <option value="outbreak">Outbreak</option>
+                  <option value="other">Other</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1">Search Radius (km)</label>
+                <input type="number" min="1" max="300" value={evForm.radius_km} onChange={(e) => setEvForm({ ...evForm, radius_km: e.target.value })} placeholder="50" className="w-full rounded-lg border px-3 py-2 dark:bg-gray-800 dark:border-gray-700" />
+              </div>
             </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <input type="number" min="0" value={evForm.estimated_injured} onChange={(e) => setEvForm({ ...evForm, estimated_injured: e.target.value })} placeholder="Estimated injured" className="w-40 rounded-lg border px-3 py-1.5 text-sm dark:bg-gray-800 dark:border-gray-700" />
-              <button type="submit" disabled={busy} className="rounded-lg bg-red-600 hover:bg-red-700 text-white font-semibold px-4 py-1.5 text-sm disabled:opacity-50">
+
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-sm items-end">
+              <div className="md:col-span-2">
+                <label className="block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1">Incident Location (paste Google Maps link)</label>
+                <input
+                  value={evMapLink}
+                  onChange={(e) => applyMapLink(e.target.value, setEvMapLink, setEvForm)}
+                  placeholder="https://www.google.com/maps/@9.9816,76.2999,14z"
+                  className="w-full rounded-lg border px-3 py-2 dark:bg-gray-800 dark:border-gray-700"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => useCurrentLocation(setEvMapLink, setEvForm)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-300 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 px-3 py-2 text-xs font-semibold"
+              >
+                <MapPin className="w-4 h-4 text-red-500" /> Use My Location
+              </button>
+              <div>
+                <label className="block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1">Estimated Injured</label>
+                <input type="number" min="0" value={evForm.estimated_injured} onChange={(e) => setEvForm({ ...evForm, estimated_injured: e.target.value })} placeholder="40" className="w-full rounded-lg border px-3 py-2 dark:bg-gray-800 dark:border-gray-700" />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <span className="text-xs text-gray-500">
+                Detected coordinates: <strong>{evForm.lat}, {evForm.lng}</strong>
+                {evMapLink && !parseLocationLink(evMapLink) ? " (note: shortened maps.app.goo.gl links need the full URL)" : ""}
+              </span>
+              <button type="submit" disabled={busy} className="rounded-lg bg-red-600 hover:bg-red-700 text-white font-semibold px-4 py-2 text-sm disabled:opacity-50">
                 Activate Disaster Mode
               </button>
             </div>
@@ -523,17 +586,45 @@ export default function DisasterConsole({ session, onLogout }) {
               {event.status === "active" && (
                 <form onSubmit={handleSubmitDemand} className="lg:col-span-2 rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-4 space-y-3">
                   <h2 className="font-semibold text-sm">Log Hospital Batch Demand</h2>
-                  <div className="grid grid-cols-2 md:grid-cols-5 gap-2 text-xs">
-                    <input required value={reqForm.hospital_name} onChange={(e) => setReqForm({ ...reqForm, hospital_name: e.target.value })} placeholder="Hospital" className="col-span-2 rounded border px-2.5 py-1.5 dark:bg-gray-800 dark:border-gray-700" />
-                    <input required value={reqForm.lat} onChange={(e) => setReqForm({ ...reqForm, lat: e.target.value })} placeholder="Lat" className="rounded border px-2.5 py-1.5 dark:bg-gray-800 dark:border-gray-700" />
-                    <input required value={reqForm.lng} onChange={(e) => setReqForm({ ...reqForm, lng: e.target.value })} placeholder="Lng" className="rounded border px-2.5 py-1.5 dark:bg-gray-800 dark:border-gray-700" />
-                    <select value={reqForm.urgency} onChange={(e) => setReqForm({ ...reqForm, urgency: e.target.value })} className="rounded border px-2 py-1.5 dark:bg-gray-800 dark:border-gray-700">
-                      <option value="now">Now</option>
-                      <option value="within_1h">Within 1 hr</option>
-                      <option value="within_6h">Within 6 hr</option>
-                    </select>
+                  <div className="grid grid-cols-1 md:grid-cols-4 gap-2 text-xs">
+                    <div className="md:col-span-2">
+                      <label className="block font-medium text-gray-600 dark:text-gray-300 mb-1">Hospital Name</label>
+                      <input required value={reqForm.hospital_name} onChange={(e) => setReqForm({ ...reqForm, hospital_name: e.target.value })} placeholder="e.g., Hospital A (Ernakulam)" className="w-full rounded border px-2.5 py-1.5 dark:bg-gray-800 dark:border-gray-700" />
+                    </div>
+                    <div>
+                      <label className="block font-medium text-gray-600 dark:text-gray-300 mb-1">Urgency</label>
+                      <select value={reqForm.urgency} onChange={(e) => setReqForm({ ...reqForm, urgency: e.target.value })} className="w-full rounded border px-2 py-1.5 dark:bg-gray-800 dark:border-gray-700">
+                        <option value="now">Immediate (Now)</option>
+                        <option value="within_1h">Within 1 hour</option>
+                        <option value="within_6h">Within 6 hours</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-medium text-gray-600 dark:text-gray-300 mb-1">Patients in Batch</label>
+                      <input type="number" min="1" value={reqForm.patient_count} onChange={(e) => setReqForm({ ...reqForm, patient_count: e.target.value })} className="w-full rounded border px-2 py-1.5 dark:bg-gray-800 dark:border-gray-700" />
+                    </div>
                   </div>
-                  <div className="space-y-2">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-xs items-end">
+                    <div className="md:col-span-2">
+                      <label className="block font-medium text-gray-600 dark:text-gray-300 mb-1">Hospital Location (paste Google Maps link)</label>
+                      <input
+                        value={reqMapLink}
+                        onChange={(e) => applyMapLink(e.target.value, setReqMapLink, setReqForm)}
+                        placeholder="https://www.google.com/maps/@9.99,76.30,15z"
+                        className="w-full rounded border px-2.5 py-1.5 dark:bg-gray-800 dark:border-gray-700"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => useCurrentLocation(setReqMapLink, setReqForm)}
+                      className="inline-flex items-center justify-center gap-1 rounded border border-gray-300 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 px-2.5 py-1.5 font-semibold"
+                    >
+                      <MapPin className="w-3.5 h-3.5 text-blue-500" /> Use My Location
+                    </button>
+                  </div>
+                  <div className="text-[11px] text-gray-500">Detected hospital coordinates: <strong>{reqForm.lat}, {reqForm.lng}</strong></div>
+                  <div className="space-y-2 pt-1">
+                    <div className="text-xs font-medium text-gray-600 dark:text-gray-300">Blood Units Needed</div>
                     {reqItems.map((item, idx) => (
                       <div key={idx} className="flex flex-wrap items-center gap-2 text-xs">
                         <select value={item.blood_type} onChange={(e) => setReqItems(reqItems.map((x, i) => i === idx ? { ...x, blood_type: e.target.value } : x))} className="rounded border px-2 py-1 dark:bg-gray-800 dark:border-gray-700">
@@ -553,7 +644,6 @@ export default function DisasterConsole({ session, onLogout }) {
                     <button type="button" onClick={() => setReqItems([...reqItems, { blood_type: "O+", component: "rbc", units_requested: 2 }])} className="inline-flex items-center gap-1 rounded border px-2.5 py-1 text-xs">
                       <Plus className="w-3.5 h-3.5" /> Add Item
                     </button>
-                    <input type="number" min="1" value={reqForm.patient_count} onChange={(e) => setReqForm({ ...reqForm, patient_count: e.target.value })} placeholder="Patients" className="w-24 rounded border px-2 py-1 text-xs dark:bg-gray-800 dark:border-gray-700" />
                     <button type="submit" disabled={busy} className="rounded-lg bg-red-600 hover:bg-red-700 text-white font-semibold px-4 py-1.5 text-xs disabled:opacity-50">
                       Submit Batch Demand
                     </button>
