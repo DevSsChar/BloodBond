@@ -18,7 +18,9 @@
     "verify:audit": "node scripts/verify-audit-chain.mjs",
     "check:eligibility": "node lib/eligibilityRules.selfcheck.js && node lib/donorEligibility.selfcheck.js",
     "check:masking": "node lib/donorMasking.selfcheck.js",
-    "check:platelets": "node --experimental-default-type=module lib/platelets.selfcheck.js"
+    "check:platelets": "node --experimental-default-type=module lib/platelets.selfcheck.js",
+    "check:disaster-beta": "node --experimental-default-type=module lib/disasterBetaGate.selfcheck.js",
+    "check:disaster": "node --experimental-default-type=module lib/disaster.selfcheck.js"
   },
   "dependencies": {
     "@google/generative-ai": "^0.24.1",
@@ -28,6 +30,7 @@
     "cors": "^2.8.5",
     "dotenv": "^17.2.2",
     "groq-sdk": "^0.32.0",
+    "leaflet": "^1.9.4",
     "lucide-react": "^0.542.0",
     "mongodb": "^6.19.0",
     "mongoose": "^8.18.0",

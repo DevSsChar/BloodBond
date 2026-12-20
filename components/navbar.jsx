@@ -5,6 +5,7 @@ import useEmergencyNotifications from "@/hooks/useEmergencyNotifications";
 import { useEmergencyRequestCheck } from "@/hooks/useEmergencyRequestCheck";
 import { useRequestStatus } from "@/hooks/useRequestStatus";
 import { useUserRole } from "@/hooks/useUserRole";
+import DisasterBanner from "@/components/DisasterBanner";
 import {
   ArrowLeftRight,
   Activity,
@@ -271,6 +272,7 @@ const Navbar = () => {
 
   return (
     <header className="bg-[var(--card-background)] border-b border-[var(--border-color)] sticky top-0 z-50 w-full shadow-sm transition-colors duration-200">
+      {(isHospital || isBloodBank) && <DisasterBanner />}
       <div className="container mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16 sm:h-18 md:h-20 lg:h-24">
           {/* Logo */}

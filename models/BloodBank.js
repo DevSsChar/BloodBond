@@ -21,7 +21,9 @@ const bloodBankSchema = new mongoose.Schema({
   apheresis_slots_free: { type: Number, default: 0, min: 0 },
   apheresis_kits_available: { type: Number, default: 0, min: 0 },
   apheresis_donor_radius_km: { type: Number, default: 15, min: 1, max: 100 },
-  sdp_charge_inr: { type: Number, default: null, min: 0, max: 11000 }
+  sdp_charge_inr: { type: Number, default: null, min: 0, max: 11000 },
+  // Optional per-blood-group safety reserve floor used by Disaster Mode allocation
+  safety_stock: { type: Map, of: Number, default: {} }
 });
 
 export default mongoose.models.BloodBank || mongoose.model("BloodBank", bloodBankSchema);
