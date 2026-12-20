@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import connectDB from "@/db/connectDB.mjs";
 import BloodRequest from "@/models/BloodRequest.js";
+import HospitalRequest from "@/models/HospitalRequest.js";
 import User from "@/models/user.js";
 import BloodBank from "@/models/BloodBank.js";
 import "@/models/Doner.js"; // registers the "Donor" model used by populate(replacement_donor_id)
@@ -200,10 +201,44 @@ export async function GET(req) {
         .sort({ requested_date: -1 });
 
       if (!request) {
-        return NextResponse.json(
-          { error: "Request not found" },
-          { status: 404 }
-        );
+        // Fallback: allow tracking hospital-confirmed platelet (RDP/SDP) requests by HospitalRequest ID.
+        const hReq = await HospitalRequest.findById(id)
+          .populate('matched_centre_id', 'name address contact_number')
+          .populate('bloodbank_id', 'name email');
+
+        if (!hReq) {
+          return NextResponse.json(
+            { error: "Request not found" },
+            { status: 404 }
+          );
+        }
+
+        const bank = hReq.matched_centre_id || (await BloodBank.findOne({
+          $or: [{ _id: hReq.bloodbank_id?._id || hReq.bloodbank_id }, { user_id: hReq.bloodbank_id?._id || hReq.bloodbank_id }]
+        }).select('name address contact_number'));
+
+        const mapped = {
+          _id: hReq._id,
+          blood_type: hReq.blood_type,
+          component: hReq.component || 'whole_blood',
+          needed_by: hReq.needed_by || null,
+          charge_inr: hReq.charge_inr ?? null,
+          transport_note: hReq.transport_note || null,
+          issued_at: hReq.issued_at || null,
+          units_required: hReq.units_requested,
+          request_type: hReq.request_type,
+          status: hReq.status === 'fulfilled' ? 'accepted' : hReq.status,
+          requested_date: hReq.created_at,
+          fulfilled_date: hReq.issued_at || hReq.responded_at || null,
+          rejection_reason: hReq.status === 'rejected' ? hReq.response_message : null,
+          replacement_assignment_status: hReq.assigned_donor_id ? 'assigned' : 'not_required',
+          replacement_donor_id: hReq.assigned_donor_id ? { blood_type: hReq.blood_type } : null,
+          bloodbank_id: bank
+            ? { name: bank.name, address: bank.address, contact_number: bank.contact_number, email: hReq.bloodbank_id?.email || null }
+            : null
+        };
+
+        return NextResponse.json({ request: view(mapped) }, { status: 200 });
       }
 
       return NextResponse.json({ request: view(request) }, { status: 200 });
