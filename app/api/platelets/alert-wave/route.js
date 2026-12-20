@@ -33,11 +33,11 @@ export async function POST(req) {
     }
 
     const actor = await User.findById(session.user.id);
-    if (!actor || !["hospital", "bloodbank_admin"].includes(actor.role)) {
-      return NextResponse.json({ error: "Access denied. Hospital or blood bank role required." }, { status: 403 });
+    if (!actor || actor.role !== "bloodbank_admin") {
+      return NextResponse.json({ error: "Access denied. Only blood banks can alert donor waves." }, { status: 403 });
     }
 
-    const { hospitalRequestId, centreId = null, waveSize = DEFAULT_WAVE_SIZE } = await req.json();
+    const { hospitalRequestId, centreId = null, waveSize = DEFAULT_WAVE_SIZE, radiusKm: overrideRadiusKm = null } = await req.json();
     if (!hospitalRequestId) {
       return NextResponse.json({ error: "hospitalRequestId is required" }, { status: 400 });
     }
@@ -67,7 +67,11 @@ export async function POST(req) {
       );
     }
 
-    const radiusKm = Number(centre.apheresis_donor_radius_km) || DEFAULT_DONOR_RADIUS_KM;
+    const parsedOverride = overrideRadiusKm !== null && overrideRadiusKm !== "" ? Number(overrideRadiusKm) : null;
+    const radiusKm =
+      parsedOverride !== null && Number.isFinite(parsedOverride) && parsedOverride >= 1 && parsedOverride <= 100
+        ? parsedOverride
+        : Number(centre.apheresis_donor_radius_km) || DEFAULT_DONOR_RADIUS_KM;
     const existingAlerts = await DonorContactRequest.find({
       hospitalRequestId: hospitalRequest._id,
       component: "sdp"
@@ -146,7 +150,16 @@ export async function POST(req) {
     const selected = eligible.slice(0, Math.max(1, Math.min(20, Number(waveSize) || DEFAULT_WAVE_SIZE)));
 
     if (!selected.length) {
-      const topReason = skipped_summary[0]?.reasons?.[0] || "No matching apheresis-ready donors found";
+      const countsByReason = {};
+      for (const s of skipped_summary) {
+        const key = s.reasons?.[0]?.startsWith("Outside ")
+          ? `outside ${radiusKm} km radius`
+          : (s.reasons?.[0] || "ineligible");
+        countsByReason[key] = (countsByReason[key] || 0) + 1;
+      }
+      const breakdown = Object.entries(countsByReason)
+        .map(([reason, count]) => `${count} ${reason}`)
+        .join("; ");
       return NextResponse.json({
         success: true,
         wave: nextWave,
@@ -154,7 +167,7 @@ export async function POST(req) {
         alerted_count: 0,
         candidates_checked: candidates.length,
         skipped_summary,
-        message: `Alerted 0 donors (${candidates.length} apheresis-ready ${hospitalRequest.blood_type} checked). Reason: ${topReason}.`
+        message: `Alerted 0 donors (${candidates.length} apheresis-ready ${hospitalRequest.blood_type} checked): ${breakdown || "no eligible donors found"}.`
       });
     }
 

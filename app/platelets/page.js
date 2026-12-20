@@ -32,6 +32,7 @@ export default function PlateletTrackerPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [busyId, setBusyId] = useState(null);
   const [chargeById, setChargeById] = useState({});
+  const [radiusById, setRadiusById] = useState({});
 
   const load = async (quiet = false) => {
     if (quiet) setRefreshing(true);
@@ -58,13 +59,16 @@ export default function PlateletTrackerPage() {
 
   const alertWave = async (reqItem) => {
     setBusyId(reqItem._id);
+    const rawRadius = radiusById[reqItem._id];
+    const radiusKm = rawRadius !== undefined && rawRadius !== "" ? Number(rawRadius) : reqItem.matched_centre?.apheresis_donor_radius_km || 15;
     try {
       const res = await fetch("/api/platelets/alert-wave", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           hospitalRequestId: reqItem._id,
-          centreId: reqItem.matched_centre?._id || null
+          centreId: reqItem.matched_centre?._id || null,
+          radiusKm
         })
       });
       const data = await res.json();
@@ -193,15 +197,29 @@ export default function PlateletTrackerPage() {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
-                        {item.component === "sdp" && item.status === "pending" && (
-                          <button
-                            disabled={busyId === item._id}
-                            onClick={() => alertWave(item)}
-                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#ef4444] text-white text-xs font-medium hover:bg-[#ef4444]/90 disabled:opacity-50"
-                          >
-                            <Send className="h-3.5 w-3.5" />
-                            <span>{busyId === item._id ? "Alerting..." : "Alert Next Wave (6)"}</span>
-                          </button>
+                        {isBank && item.component === "sdp" && item.status === "pending" && (
+                          <>
+                            <div className="flex items-center gap-1 text-xs text-[var(--text-secondary)]">
+                              <span>Radius</span>
+                              <input
+                                type="number"
+                                min="1"
+                                max="100"
+                                value={radiusById[item._id] ?? item.matched_centre?.apheresis_donor_radius_km ?? 15}
+                                onChange={(e) => setRadiusById({ ...radiusById, [item._id]: e.target.value })}
+                                className="w-16 px-2 py-1 text-xs border border-[var(--border-color)] rounded bg-[var(--background)] text-[var(--text-primary)]"
+                              />
+                              <span>km</span>
+                            </div>
+                            <button
+                              disabled={busyId === item._id}
+                              onClick={() => alertWave(item)}
+                              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#ef4444] text-white text-xs font-medium hover:bg-[#ef4444]/90 disabled:opacity-50"
+                            >
+                              <Send className="h-3.5 w-3.5" />
+                              <span>{busyId === item._id ? "Alerting..." : "Alert Next Wave (6)"}</span>
+                            </button>
+                          </>
                         )}
                         {isBank && item.status === "pending" && (
                           <div className="flex items-center gap-2">
@@ -289,7 +307,9 @@ export default function PlateletTrackerPage() {
 
                         {item.alerts.length === 0 ? (
                           <p className="text-xs text-[var(--text-secondary)]">
-                            No donor alerts sent yet. Click <strong>Alert Next Wave (6)</strong> above (requires eligible apheresis-ready {item.blood_type} donors with no whole-blood donation in the past 28 days).
+                            {isBank
+                              ? `No donor alerts sent yet. Adjust Radius (km) if needed and click Alert Next Wave (6) (requires eligible apheresis-ready ${item.blood_type} donors with no whole-blood donation in the past 28 days).`
+                              : "Waiting for the blood bank to alert eligible apheresis-ready donors."}
                           </p>
                         ) : (
                           <div className="overflow-x-auto">

@@ -430,13 +430,12 @@ const HospitalRequests = () => {
                           {c.sdp_charge_inr !== null ? ` · ₹${c.sdp_charge_inr.toLocaleString('en-IN')}` : ''}
                         </div>
                       </div>
-                      <button
-                        disabled={alertingWave}
-                        onClick={() => alertSdpWave(plateletOutcome.request._id, c._id)}
-                        className="px-3 py-1.5 rounded bg-[#ef4444] text-white text-xs font-medium hover:bg-[#ef4444]/90 disabled:opacity-50 whitespace-nowrap"
+                      <Link
+                        href="/platelets"
+                        className="px-3 py-1.5 rounded bg-[#ef4444] text-white text-xs font-medium hover:bg-[#ef4444]/90 whitespace-nowrap"
                       >
-                        {alertingWave ? 'Alerting...' : 'Alert Wave 1 (6)'}
-                      </button>
+                        Track Status
+                      </Link>
                     </div>
                   ))}
                 </div>
