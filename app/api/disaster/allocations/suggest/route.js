@@ -54,10 +54,19 @@ export async function POST(req) {
       )
     : [];
 
-  // Auto-suggest targeted donor call waves for critical shortages (e.g. O-) AND any unmet demand gap
+  // Subtract units already donated via donor waves (pending screening) from unmet gaps
+  const remainingWaveCredits = { ...(snapshot.waveDonationsByGroup || {}) };
+  const adjustedGaps = unmetGaps.map((g) => {
+    const credit = remainingWaveCredits[g.blood_type] || 0;
+    const used = Math.min(credit, g.units_short);
+    remainingWaveCredits[g.blood_type] = credit - used;
+    return { ...g, covered_by_wave: used, units_remaining: g.units_short - used };
+  });
+
+  // Auto-suggest targeted donor call waves for critical shortages (e.g. O-) AND still-unmet gaps
   const waveGroups = new Set([
     ...snapshot.shortages.map((s) => s.blood_type),
-    ...unmetGaps.map((g) => g.blood_type)
+    ...adjustedGaps.filter((g) => g.units_remaining > 0).map((g) => g.blood_type)
   ]);
 
   for (const bloodType of waveGroups) {
@@ -88,5 +97,10 @@ export async function POST(req) {
     }
   }
 
-  return NextResponse.json({ allocations: created, unmetGaps, shortages: snapshot.shortages });
+  return NextResponse.json({
+    allocations: created,
+    unmetGaps: adjustedGaps,
+    shortages: snapshot.shortages,
+    waveDonationsByGroup: snapshot.waveDonationsByGroup
+  });
 }

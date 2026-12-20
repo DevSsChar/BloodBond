@@ -17,8 +17,12 @@
 - **Hospital & Blood Bank Responder UI (`/disaster/respond`):** Logged-in `hospital` and `bloodbank_admin` accounts inside an active disaster's radius automatically see a persistent **red banner** in the navbar (`components/DisasterBanner.jsx`, polling every `15s`) linking to `/disaster/respond`:
   - **Hospitals** can submit batch demands using their saved profile coordinates and click **Confirm Delivered** on incoming dispatches.
   - **Blood Banks** see outgoing allocations assigned *only* to their bank, enter **bag numbers** and click **Dispatch**, and approve **donor call waves** for their bank.
-- **Targeted donor call waves:** When total usable `O−` stock across the disaster zone drops below `4` units, clicking **Suggest Allocation** automatically creates a `"suggested"` donor wave anchored to the lowest-stock bank. Nothing is sent automatically—once the bank (or central control) clicks **Approve & Notify**, eligible nearby `O−` donors (within `25 km`, not permanently deferred, max `50`) receive an `InAppNotification` alert.
-- **Close-out & SBTC report:** Clicking **End Event** closes Disaster Mode, freezes a `close_out_report` (total requested vs. delivered, fulfillment %, average request-to-delivery minutes, unmet gaps, linked `BloodTransfer` IDs), and provides a one-click **Download CSV** export.
+- **Targeted donor call waves & arrival tracking:** When total usable `O−` stock drops below `4` units **or any blood group has an unmet demand gap**, clicking **Suggest Allocation** automatically creates a `"suggested"` donor wave anchored to the lowest-stock bank for that group. Nothing is sent automatically—once the bank (or central control) clicks **Approve & Notify**, eligible nearby donors (within `25 km`, not permanently deferred, max `50`) receive:
+  - An `InAppNotification` alert, **and**
+  - A red **CRITICAL** card inside their Donor Dashboard **`Incoming Requests`** tab (`app/api/donors/incoming-requests/route.js`).
+  Wave cards show notified donors' **display names** (no phone/email). On `/disaster/respond`, **hospitals** mark each donor **`Arrived`**, **`Donated`**, or **`No Show`**—locking to **`✓ Donated (Bank Notified)`** once donated—and automatically notifying the sending **blood bank** (shown live in the bank's **Notifications (Donor Wave Updates)** panel on `/disaster/respond`).
+- **Live wave-donation accounting:** Donors marked **`donated`** are counted per blood group (`countWaveDonations`), visibly reducing **`Demand Remaining`**, **Triage Queue** & **Your Submitted Batches** cards, and unmet gaps (labeled *pending screening*—not silently mixed into ready-to-issue `BloodInventory` lots), and stopping duplicate wave suggestions once a gap is covered.
+- **Close-out & SBTC report:** Clicking **End Event** closes Disaster Mode, freezes a `close_out_report` (total requested vs. delivered, **wave donations** with per-group breakdown, fulfillment %, average request-to-delivery minutes, unmet gaps, linked `BloodTransfer` IDs), and provides a one-click **Download CSV** export including the `Wave Donations (pending screening)` row.
 - **Post-disaster replenishment:** Individual 1-to-1 replacement donors are **not** tied to trauma patients during a disaster. Immediate care uses pooled safe stock, urgent gaps use donor waves, and recovery camps reuse BloodBond's existing **Donation Drives** feature (`/api/drives`).
 
 ## Environment Variables
@@ -53,7 +57,8 @@ DISASTER_BETA_AUTH_KEY=<your-strong-secret-key>
   - New: `models/DisasterBetaOtp.js`, `models/DisasterEvent.js`, `models/DisasterRequest.js`, `models/DisasterAllocation.js`, `models/DisasterDonorWave.js`.
 - **Beta Gate APIs:** `app/api/disaster/beta/session/route.js`, `app/api/disaster/beta/request-otp/route.js`, `app/api/disaster/beta/verify/route.js`, `app/api/disaster/beta/logout/route.js`.
 - **Central Control APIs (beta-gated):** `app/api/disaster/events/route.js`, `app/api/disaster/events/[id]/route.js`, `app/api/disaster/events/[id]/close/route.js`, `app/api/disaster/events/[id]/stream/route.js`, `app/api/disaster/requests/route.js`, `app/api/disaster/allocations/suggest/route.js`, `app/api/disaster/allocations/[id]/action/route.js`, `app/api/disaster/donor-waves/[id]/approve/route.js`.
-- **Hospital & Blood Bank APIs (role-scoped via `authenticateRole`):** `app/api/disaster/active/route.js`, `app/api/disaster/respond/request/route.js`, `app/api/disaster/respond/allocation/[id]/route.js`, `app/api/disaster/respond/donor-wave/[id]/route.js`.
+- **Hospital & Blood Bank APIs (role-scoped via `authenticateRole`):** `app/api/disaster/active/route.js` (also returns bank wave `notifications` and hospital `sent` `donorWaves`), `app/api/disaster/respond/request/route.js`, `app/api/disaster/respond/allocation/[id]/route.js`, `app/api/disaster/respond/donor-wave/[id]/route.js`, `app/api/disaster/respond/donor-wave/[id]/status/route.js`.
+- **Donor integration:** `app/api/donors/incoming-requests/route.js` (surfaces sent Disaster Mode donor waves inside the donor's **Incoming Requests** tab).
 - **Screens & components:** `app/disaster/page.js`, `app/disaster/respond/page.js`, `components/disaster/DisasterConsole.jsx`, `components/disaster/DisasterMap.jsx`, `components/DisasterBanner.jsx`, `components/navbar.jsx`.
 
 ## Example Flow to Test (End-to-End)
@@ -103,7 +108,9 @@ npm run check:disaster-beta  # 3-check gate whitelist, HMAC OTP, timing-safe aut
 
 ## Known Beta Limitations (Future Scope)
 
+- **Verified check:** `models/DisasterDonorWave.js` automatically refreshes its cached Mongoose model during Next.js hot-reload so `donors[]` and `notified_donor_names[]` are never stripped.
 - **Inventory deduction not yet wired:** Approving/dispatching a Disaster Allocation does **not** yet subtract from `BloodInventory` (held off intentionally so beta tests don't drain real DB stock) or auto-create `BloodTransfer` records. Next production step: hold on `approve`, deduct FIFO on `dispatch`, restore on `cancel`.
+- **Wave bank ownership:** Ensure test `BloodBank` records have a valid `user_id` pointing to an existing `User` account; orphaned bank docs cannot receive or display `InAppNotification` alerts.
 - **Production role & audit trail:** Replace the beta cookie with a promoted `disaster_officer` role and append-only `AuditLog` entries for every trigger/approve/dispatch/close action.
 - **Shortened Maps URLs:** Full Google Maps URLs (containing `@lat,lng` or `?q=lat,lng`) parse client-side; shortened `maps.app.goo.gl` links require pasting the expanded URL or using **Use My Location**.
 - **SMS fallback (point 13):** Donor waves currently send `InAppNotification` only.

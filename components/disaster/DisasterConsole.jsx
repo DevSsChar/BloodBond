@@ -58,6 +58,7 @@ function downloadReportCsv(report) {
     ["Event", report.title],
     ["Total Requested", report.total_requested],
     ["Total Moved", report.total_moved],
+    ["Wave Donations (pending screening)", `${report.wave_donations || 0}${Object.keys(report.wave_donations_by_group || {}).length ? ` (${Object.entries(report.wave_donations_by_group).map(([bt, n]) => `${n} ${bt}`).join(", ")})` : ""}`],
     ["Fulfillment %", `${report.fulfillment_pct}%`],
     ["Avg Request-to-Delivery (min)", report.avg_request_to_delivery_min ?? "N/A"],
     ["Unmet Gaps", (report.unmet_gaps || []).map((g) => `${g.units} ${g.blood_type} ${g.component}`).join("; ") || "None"],
@@ -294,6 +295,8 @@ export default function DisasterConsole({ session, onLogout }) {
   const allocations = snapshot?.allocations || [];
   const donorWaves = snapshot?.donorWaves || [];
   const shortages = snapshot?.shortages || [];
+  const waveDonationsTotal = snapshot?.waveDonationsTotal || 0;
+  const waveDonationsByGroup = snapshot?.waveDonationsByGroup || {};
 
   const totalDemand = requests.reduce(
     (s, r) => s + (r.items || []).reduce((x, i) => x + (i.units_requested || 0), 0),
@@ -309,6 +312,7 @@ export default function DisasterConsole({ session, onLogout }) {
   const delivered = allocations
     .filter((a) => a.status === "delivered")
     .reduce((s, a) => s + (a.units || 0), 0);
+  const remainingDemand = Math.max(0, totalDemand - delivered - waveDonationsTotal);
 
   return (
     <main className="min-h-screen bg-gray-50 dark:bg-gray-950 p-4 md:p-6 space-y-5">
@@ -442,7 +446,13 @@ export default function DisasterConsole({ session, onLogout }) {
                 <div className="space-y-1 text-sm">
                   <div className="font-semibold text-emerald-900 dark:text-emerald-200">SBTC Close-Out Report</div>
                   <div className="text-emerald-800 dark:text-emerald-300">
-                    Moved <strong>{event.close_out_report.total_moved}/{event.close_out_report.total_requested}</strong> units ({event.close_out_report.fulfillment_pct}%) · Avg time:{" "}
+                    Moved <strong>{event.close_out_report.total_moved}/{event.close_out_report.total_requested}</strong> units ({event.close_out_report.fulfillment_pct}%) · Wave donations:{" "}
+                    <strong>
+                      {event.close_out_report.wave_donations || 0}
+                      {Object.keys(event.close_out_report.wave_donations_by_group || {}).length
+                        ? ` (${Object.entries(event.close_out_report.wave_donations_by_group).map(([bt, n]) => `${n} ${bt}`).join(", ")})`
+                        : ""}
+                    </strong>{" "}· Avg time:{" "}
                     <strong>{event.close_out_report.avg_request_to_delivery_min ?? "N/A"} min</strong> · Gaps:{" "}
                     <strong>{(event.close_out_report.unmet_gaps || []).map((g) => `${g.units} ${g.blood_type} ${g.component}`).join(", ") || "None"}</strong>
                   </div>
@@ -459,9 +469,9 @@ export default function DisasterConsole({ session, onLogout }) {
             {/* KPI Row */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-4">
-                <div className="flex items-center gap-2 text-xs text-gray-500"><Activity className="w-4 h-4 text-red-500" /> Demand</div>
-                <div className="text-2xl font-bold mt-1">{totalDemand} units</div>
-                <div className="text-xs text-gray-500">{requests.length} batch(es)</div>
+                <div className="flex items-center gap-2 text-xs text-gray-500"><Activity className="w-4 h-4 text-red-500" /> Demand Remaining</div>
+                <div className="text-2xl font-bold mt-1">{remainingDemand} units</div>
+                <div className="text-xs text-gray-500">{totalDemand} requested · {requests.length} batch(es)</div>
               </div>
               <div className="rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-4">
                 <div className="flex items-center gap-2 text-xs text-gray-500"><MapPin className="w-4 h-4 text-emerald-500" /> Usable Supply</div>
@@ -474,9 +484,11 @@ export default function DisasterConsole({ session, onLogout }) {
                 <div className="text-xs text-gray-500">{allocations.length} allocation(s)</div>
               </div>
               <div className="rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-4">
-                <div className="flex items-center gap-2 text-xs text-gray-500"><Users className="w-4 h-4 text-amber-500" /> Shortages</div>
+                <div className="flex items-center gap-2 text-xs text-gray-500"><Users className="w-4 h-4 text-amber-500" /> Shortages / Wave Donations</div>
                 <div className="text-2xl font-bold mt-1 text-red-600">{shortages.length} group(s)</div>
-                <div className="text-xs text-gray-500">{donorWaves.length} donor wave(s)</div>
+                <div className="text-xs text-gray-500">
+                  {donorWaves.length} wave(s){waveDonationsTotal > 0 ? ` · +${waveDonationsTotal} donated (${Object.entries(waveDonationsByGroup).map(([bt, n]) => `${n} ${bt}`).join(", ")})` : ""}
+                </div>
               </div>
             </div>
 
@@ -507,7 +519,15 @@ export default function DisasterConsole({ session, onLogout }) {
                       <span className="rounded bg-red-100 text-red-700 font-semibold px-2 py-0.5">Score {r.priority_score}</span>
                     </div>
                     <div className="text-gray-600 dark:text-gray-300">
-                      {(r.items || []).map((i) => `${i.units_requested} ${i.blood_type} ${i.component.toUpperCase()} (${i.units_delivered}/${i.units_requested} dlvd)`).join(" · ")}
+                      {(r.items || []).map((i) => {
+                        const waveCredit = waveDonationsByGroup[i.blood_type] || 0;
+                        const shortAfterDlvd = Math.max(0, i.units_requested - i.units_delivered);
+                        const covered = Math.min(waveCredit, shortAfterDlvd);
+                        const left = shortAfterDlvd - covered;
+                        return covered > 0
+                          ? `${i.units_requested} ${i.blood_type} ${i.component.toUpperCase()} (${i.units_delivered} dlvd, ${covered} wave donated, ${left} left)`
+                          : `${i.units_requested} ${i.blood_type} ${i.component.toUpperCase()} (${i.units_delivered}/${i.units_requested} dlvd)`;
+                      }).join(" · ")}
                     </div>
                     <div className="flex justify-between text-gray-500">
                       <span>{r.urgency} · {r.patient_count} pts</span>
@@ -522,7 +542,11 @@ export default function DisasterConsole({ session, onLogout }) {
             {unmetGaps.length > 0 && (
               <div className="rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950/30 p-3 text-sm text-amber-900 dark:text-amber-200">
                 <strong>Unmet gaps after protecting safety floors:</strong>{" "}
-                {unmetGaps.map((g, i) => `${i ? " · " : ""}${g.units_short} ${g.blood_type} ${g.component.toUpperCase()} (${g.hospital_name})`)}
+                {unmetGaps.map((g, i) => {
+                  const rem = g.units_remaining ?? g.units_short;
+                  const covered = g.covered_by_wave ? ` (${g.covered_by_wave} donated via wave, pending screening)` : "";
+                  return `${i ? " · " : ""}${rem} ${g.blood_type} ${g.component.toUpperCase()} (${g.hospital_name})${covered}`;
+                })}
               </div>
             )}
 

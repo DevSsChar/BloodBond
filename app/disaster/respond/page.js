@@ -167,6 +167,11 @@ export default function DisasterRespondPage() {
   const requests = data.requests || [];
   const donorWaves = data.donorWaves || [];
   const notifications = data.notifications || [];
+  const waveDonatedByGroup = {};
+  for (const w of donorWaves) {
+    const c = (w.donors || []).filter((d) => d.status === "donated").length;
+    if (c > 0) waveDonatedByGroup[w.blood_type] = (waveDonatedByGroup[w.blood_type] || 0) + c;
+  }
 
   return (
     <main className="min-h-screen bg-gray-50 dark:bg-gray-950 p-4 md:p-6 space-y-5">
@@ -254,7 +259,16 @@ export default function DisasterRespondPage() {
               <h2 className="font-semibold text-sm">Your Submitted Batches</h2>
               {requests.length === 0 ? <p className="text-xs text-gray-500">No batches submitted yet.</p> : requests.map((r) => (
                 <div key={r._id} className="rounded-lg border border-gray-200 dark:border-gray-800 p-3 text-xs flex flex-wrap justify-between gap-2">
-                  <span>{r.items.map((i) => `${i.units_requested} ${i.blood_type} ${i.component.toUpperCase()} (${i.units_delivered}/${i.units_requested} dlvd)`).join(" · ")}</span>
+                  <span>
+                    {r.items.map((i) => {
+                      const shortAfterDlvd = Math.max(0, i.units_requested - i.units_delivered);
+                      const covered = Math.min(waveDonatedByGroup[i.blood_type] || 0, shortAfterDlvd);
+                      const left = shortAfterDlvd - covered;
+                      return covered > 0
+                        ? `${i.units_requested} ${i.blood_type} ${i.component.toUpperCase()} (${i.units_delivered} dlvd, ${covered} wave donated, ${left} left)`
+                        : `${i.units_requested} ${i.blood_type} ${i.component.toUpperCase()} (${i.units_delivered}/${i.units_requested} dlvd)`;
+                    }).join(" · ")}
+                  </span>
                   <span className="font-semibold text-red-700">Score {r.priority_score} · {r.status.toUpperCase()}</span>
                 </div>
               ))}
@@ -274,10 +288,18 @@ export default function DisasterRespondPage() {
                       (w.donors || []).map((d) => (
                         <div key={d.name} className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 dark:border-gray-800 pt-2">
                           <span><strong>{d.name}</strong> · <span className="uppercase font-semibold">{d.status.replace("_", " ")}</span></span>
-                          <div className="flex gap-1.5">
-                            <button disabled={busy} onClick={() => handleDonorStatus(w._id, d.name, "arrived")} className="rounded bg-blue-600 text-white px-2 py-1 font-semibold">Arrived</button>
-                            <button disabled={busy} onClick={() => handleDonorStatus(w._id, d.name, "donated")} className="rounded bg-emerald-600 text-white px-2 py-1 font-semibold">Donated</button>
-                            <button disabled={busy} onClick={() => handleDonorStatus(w._id, d.name, "no_show")} className="rounded border px-2 py-1">No Show</button>
+                          <div className="flex gap-1.5 items-center">
+                            {d.status === "donated" ? (
+                              <span className="rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-200 px-2.5 py-1 font-semibold">
+                                ✓ Donated (Bank Notified)
+                              </span>
+                            ) : (
+                              <>
+                                <button disabled={busy} onClick={() => handleDonorStatus(w._id, d.name, "arrived")} className={`rounded px-2 py-1 font-semibold ${d.status === "arrived" ? "bg-blue-700 text-white" : "bg-blue-600 text-white"}`}>Arrived</button>
+                                <button disabled={busy} onClick={() => handleDonorStatus(w._id, d.name, "donated")} className="rounded bg-emerald-600 text-white px-2 py-1 font-semibold">Donated</button>
+                                <button disabled={busy} onClick={() => handleDonorStatus(w._id, d.name, "no_show")} className="rounded border px-2 py-1">No Show</button>
+                              </>
+                            )}
                           </div>
                         </div>
                       ))
