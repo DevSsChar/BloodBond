@@ -6,6 +6,14 @@ import HospitalRequest from '@/models/HospitalRequest.js';
 import BloodBank from '@/models/BloodBank.js';
 import User from '@/models/user.js';
 import { enqueueInventoryNudge, enqueueStaleDemandIfNeeded } from '@/lib/inventoryNudge.js';
+import { isFeatureEnabled } from '@/lib/featureFlags.js';
+import {
+  DEFAULT_STOCK_RADIUS_KM,
+  haversineKm,
+  isPlateletComponent,
+  normalizeComponent,
+  rhWarningForPlatelets
+} from '@/lib/platelets.js';
 import { getServerSession } from 'next-auth/next';
 import { NextResponse } from 'next/server';
 import { authOptions } from '../auth/[...nextauth]/route.js';
@@ -88,8 +96,40 @@ export async function POST(req) {
       patient_details,
       reason,
       hospital_location,
-      search_radius
+      search_radius,
+      component = 'whole_blood',
+      needed_by = null,
+      doctor_order_confirmed = false,
+      platelet_count = null,
+      has_bleeding = false,
+      patient_sex = null
     } = data;
+
+    const normalizedComponent = normalizeComponent(component);
+    if (!normalizedComponent) {
+      return NextResponse.json({ error: 'Invalid component. Use whole_blood, rdp, or sdp.' }, { status: 400 });
+    }
+
+    const plateletMode = isPlateletComponent(normalizedComponent);
+    const surgeEnabled = isFeatureEnabled('plateletSurgeEnabled');
+    if (plateletMode && surgeEnabled) {
+      if (!doctor_order_confirmed) {
+        return NextResponse.json(
+          { error: 'A doctor\'s order confirmation is required for platelet (RDP/SDP) requests.' },
+          { status: 400 }
+        );
+      }
+      if (!needed_by || Number.isNaN(new Date(needed_by).getTime())) {
+        return NextResponse.json(
+          { error: 'Please specify when the platelets are needed (needed_by).' },
+          { status: 400 }
+        );
+      }
+    }
+
+    const rhWarning = plateletMode
+      ? rhWarningForPlatelets({ bloodType: blood_type, patientSex: patient_sex, patientAge: patient_details?.age })
+      : null;
 
     // Validation
     if (!bloodbank_id || !request_type || !blood_type || !units_requested || !reason) {
@@ -119,6 +159,13 @@ export async function POST(req) {
       bloodbank_id,
       request_type,
       blood_type,
+      component: normalizedComponent,
+      needed_by: needed_by ? new Date(needed_by) : null,
+      doctor_order_confirmed: Boolean(doctor_order_confirmed),
+      platelet_count: platelet_count !== null && platelet_count !== '' ? Number(platelet_count) : null,
+      has_bleeding: Boolean(has_bleeding),
+      patient_sex: patient_sex || null,
+      rh_warning: rhWarning,
       units_requested: parseInt(units_requested),
       urgency_level: urgency_level || 'medium',
       patient_details: request_type === 'patient' ? patient_details : undefined,
@@ -128,6 +175,51 @@ export async function POST(req) {
     });
 
     await hospitalRequest.save();
+
+    // For platelet requests, check unexpired matching stock within 10 km first.
+    let stock_check = null;
+    if (plateletMode && surgeEnabled) {
+      const hLat = Number(hospital_location?.latitude);
+      const hLng = Number(hospital_location?.longitude);
+      const hasCoords = Number.isFinite(hLat) && Number.isFinite(hLng);
+      const allBanks = await BloodBank.find({}).select('_id name latitude longitude has_apheresis_machine apheresis_slots_free apheresis_kits_available');
+      const nearbyBankIds = allBanks
+        .filter((b) => {
+          if (!hasCoords) return true;
+          const dist = haversineKm(hLat, hLng, b.latitude, b.longitude);
+          return dist !== null && dist <= DEFAULT_STOCK_RADIUS_KM;
+        })
+        .map((b) => b._id);
+
+      const now = new Date();
+      const matchingLots = await BloodInventory.find({
+        bloodbank_id: { $in: nearbyBankIds },
+        blood_type,
+        component: normalizedComponent,
+        expiry_date: { $gt: now },
+        units_available: { $gt: 0 }
+      });
+      const rdpLots = normalizedComponent === 'sdp'
+        ? await BloodInventory.find({
+            bloodbank_id: { $in: nearbyBankIds },
+            blood_type,
+            component: 'rdp',
+            expiry_date: { $gt: now },
+            units_available: { $gt: 0 }
+          })
+        : [];
+      const foundUnits = matchingLots.reduce((sum, lot) => sum + lot.units_available, 0);
+      const nearbyRdpUnits = rdpLots.reduce((sum, lot) => sum + lot.units_available, 0);
+      const sufficient = foundUnits >= parseInt(units_requested);
+      stock_check = {
+        radius_km: DEFAULT_STOCK_RADIUS_KM,
+        component: normalizedComponent,
+        found_units: foundUnits,
+        nearby_rdp_units: nearbyRdpUnits,
+        sufficient,
+        needs_apheresis: normalizedComponent === 'sdp' && !sufficient
+      };
+    }
 
     const targetBank = await BloodBank.findOne({
       $or: [{ _id: bloodbank_id }, { user_id: bloodbank_id }]
@@ -147,7 +239,8 @@ export async function POST(req) {
     return NextResponse.json({ 
       success: true, 
       message: 'Hospital request created successfully',
-      request: hospitalRequest 
+      request: hospitalRequest,
+      ...(stock_check ? { stock_check } : {})
     }, { status: 201 });
 
   } catch (error) {
@@ -218,9 +311,13 @@ export async function PUT(req) {
         }, { status: 400 });
       }
 
-      // Reduce blood bank inventory
+      // Reduce blood bank inventory (auto-delete lot if it reaches 0)
       inventory.units_available -= hospitalRequest.units_requested;
-      await inventory.save();
+      if (inventory.units_available <= 0) {
+        await BloodInventory.deleteOne({ _id: inventory._id });
+      } else {
+        await inventory.save();
+      }
 
       const respondingBank = await BloodBank.findOne({ user_id: session.user.id });
       if (respondingBank) {

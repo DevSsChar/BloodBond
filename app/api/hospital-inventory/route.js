@@ -139,6 +139,13 @@ export async function GET(req) {
       return NextResponse.json({ error: 'Access denied. Hospital role required.' }, { status: 403 });
     }
 
+    // Auto-remove depleted hospital lots (0 available and 0 reserved)
+    await HospitalInventory.deleteMany({
+      hospital_id: userId,
+      units_available: { $lte: 0 },
+      units_reserved: { $lte: 0 }
+    });
+
     // Get all inventory items for this hospital
     const inventory = await HospitalInventory.find({ 
       hospital_id: userId,
@@ -293,9 +300,11 @@ export async function PUT(req) {
         return NextResponse.json({ error: 'Invalid action' }, { status: 400 });
     }
 
-    await inventoryItem.save();
+    const shouldDelete =
+      inventoryItem.units_available <= 0 &&
+      (inventoryItem.units_reserved || 0) <= 0;
 
-    // Log the inventory change
+    // Log the inventory change before deleting if depleted
     await HospitalInventoryLog.create({
       hospital_id: userId,
       blood_type: inventoryItem.blood_type,
@@ -310,10 +319,19 @@ export async function PUT(req) {
       notes: notes || `${action} operation via hospital management`
     });
 
+    if (shouldDelete) {
+      await HospitalInventory.deleteOne({ _id: inventoryItem._id });
+    } else {
+      await inventoryItem.save();
+    }
+
     return NextResponse.json({
       success: true,
-      message: `Inventory ${action} completed successfully`,
-      item: inventoryItem
+      deleted: shouldDelete,
+      message: shouldDelete
+        ? `Inventory ${action} completed and depleted item was removed`
+        : `Inventory ${action} completed successfully`,
+      item: shouldDelete ? null : inventoryItem
     });
 
   } catch (error) {

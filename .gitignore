@@ -12,6 +12,7 @@
 .cursor
 docs
 .claude
+.agents
 
 # testing
 /coverage

@@ -34,6 +34,7 @@ const ViewDonors = () => {
   const [statusFilter, setStatusFilter] = useState('');
   const [maxDistance, setMaxDistance] = useState(50);
   const [criticalOnly, setCriticalOnly] = useState(false);
+  const [apheresisOnly, setApheresisOnly] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [contactRequests, setContactRequests] = useState({});
@@ -47,6 +48,10 @@ const ViewDonors = () => {
   const [donationTarget, setDonationTarget] = useState(null); // { donor, contactRequestId? }
   const [donationForm, setDonationForm] = useState({
     unitsDonated: 1,
+    component: 'whole_blood',
+    plateletCount: '',
+    hemoglobin: '',
+    medsCheckPassed: true,
     addToInventory: false,
     expiryDate: ''
   });
@@ -60,7 +65,7 @@ const ViewDonors = () => {
   useEffect(() => {
     fetchDonors();
     fetchContactRequests();
-  }, [maxDistance, criticalOnly]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [maxDistance, criticalOnly, apheresisOnly]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     // Filter donors based on search term, blood type, and status
@@ -91,7 +96,8 @@ const ViewDonors = () => {
       setError(null);
       const params = new URLSearchParams({
         maxDistance: maxDistance.toString(),
-        criticalOnly: criticalOnly.toString()
+        criticalOnly: criticalOnly.toString(),
+        apheresisOnly: apheresisOnly.toString()
       });
       
       const response = await fetch(`/api/donors?${params}`);
@@ -190,6 +196,10 @@ const ViewDonors = () => {
             donor_id: donor.user_id || donor._id,
             blood_type: donor.blood_type,
             units_donated: Number(donationForm.unitsDonated) || 1,
+            component: donationForm.component || 'whole_blood',
+            platelet_count_pre_check: donationForm.component === 'sdp' && donationForm.plateletCount !== '' ? Number(donationForm.plateletCount) : null,
+            hemoglobin_pre_check: donationForm.component === 'sdp' && donationForm.hemoglobin !== '' ? Number(donationForm.hemoglobin) : null,
+            medication_check_passed: donationForm.component === 'sdp' ? Boolean(donationForm.medsCheckPassed) : null,
             add_to_inventory: donationForm.addToInventory,
             expiry_date: donationForm.addToInventory ? donationForm.expiryDate : null
           })
@@ -214,6 +224,28 @@ const ViewDonors = () => {
       alert('Error recording donation');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const toggleApheresisReady = async (donor) => {
+    try {
+      const response = await fetch('/api/donors', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          donorId: donor._id,
+          apheresis_ready: !donor.apheresis_ready
+        })
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        alert(data.error || 'Failed to update apheresis status');
+        return;
+      }
+      await fetchDonors();
+    } catch (err) {
+      console.error('Error toggling apheresis ready:', err);
+      alert('Failed to update apheresis status');
     }
   };
 
@@ -516,7 +548,7 @@ const ViewDonors = () => {
                 </div>
               </div>
 
-              <div className="flex items-center">
+              <div className="flex flex-col justify-center space-y-2">
                 <label className="flex items-center space-x-2 cursor-pointer">
                   <input
                     type="checkbox"
@@ -528,6 +560,17 @@ const ViewDonors = () => {
                     Critical Ready Only
                   </span>
                   <Shield className="h-4 w-4 text-red-600" />
+                </label>
+                <label className="flex items-center space-x-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={apheresisOnly}
+                    onChange={(e) => setApheresisOnly(e.target.checked)}
+                    className="rounded border-[var(--border-color)] text-amber-600 focus:ring-amber-500"
+                  />
+                  <span className="text-sm font-medium text-[var(--text-primary)]">
+                    Apheresis-Ready Only (SDP)
+                  </span>
                 </label>
               </div>
             </div>
@@ -686,6 +729,16 @@ const ViewDonors = () => {
                         </div>
                       </>
                     )}
+                    <button
+                      onClick={() => toggleApheresisReady(donor)}
+                      className={`w-full py-1.5 px-3 rounded-lg text-xs font-medium border transition-colors ${
+                        donor.apheresis_ready
+                          ? 'bg-amber-100 text-amber-800 border-amber-300 hover:bg-amber-200'
+                          : 'bg-[var(--background)] text-[var(--text-secondary)] border-[var(--border-color)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {donor.apheresis_ready ? 'Apheresis-Ready ✓ (Click to remove)' : 'Mark Apheresis-Ready (Screened)'}
+                    </button>
                   </div>
                 </div>
               );
@@ -821,6 +874,69 @@ const ViewDonors = () => {
               <div className="space-y-4">
                 <div>
                   <label className="block text-sm font-medium text-[var(--text-primary)] mb-1">
+                    Component
+                  </label>
+                  <select
+                    value={donationForm.component || 'whole_blood'}
+                    onChange={(e) => {
+                      const component = e.target.value;
+                      const next = { ...donationForm, component };
+                      if (component === 'sdp') {
+                        next.expiryDate = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+                      }
+                      setDonationForm(next);
+                    }}
+                    className="w-full p-2 border border-[var(--border-color)] rounded-lg bg-[var(--background)] text-[var(--text-primary)]"
+                  >
+                    <option value="whole_blood">Whole Blood (90/120d cooldown)</option>
+                    <option value="sdp">SDP Platelets / Apheresis (48h gap, NBTC 2017)</option>
+                  </select>
+                </div>
+
+                {donationForm.component === 'sdp' && (
+                  <div className="space-y-3 p-3 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200">
+                    <p className="text-xs font-medium text-amber-800 dark:text-amber-300">
+                      SDP Pre-Checks (NBTC 2017)
+                    </p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-xs text-[var(--text-secondary)] mb-1">Platelet Count</label>
+                        <input
+                          type="number"
+                          min="0"
+                          value={donationForm.plateletCount || ''}
+                          onChange={(e) => setDonationForm({ ...donationForm, plateletCount: e.target.value })}
+                          placeholder="e.g. 220000"
+                          className="w-full p-2 text-sm border border-[var(--border-color)] rounded bg-[var(--background)] text-[var(--text-primary)]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs text-[var(--text-secondary)] mb-1">Hb (g/dL, ≥12.5)</label>
+                        <input
+                          type="number"
+                          step="0.1"
+                          min="0"
+                          value={donationForm.hemoglobin || ''}
+                          onChange={(e) => setDonationForm({ ...donationForm, hemoglobin: e.target.value })}
+                          placeholder="e.g. 13.2"
+                          className="w-full p-2 text-sm border border-[var(--border-color)] rounded bg-[var(--background)] text-[var(--text-primary)]"
+                        />
+                      </div>
+                    </div>
+                    <label className="flex items-center space-x-2 text-xs text-[var(--text-primary)]">
+                      <input
+                        type="checkbox"
+                        checked={donationForm.medsCheckPassed !== false}
+                        onChange={(e) => setDonationForm({ ...donationForm, medsCheckPassed: e.target.checked })}
+                        className="h-4 w-4"
+                      />
+                      <span>No recent aspirin / interfering medicines</span>
+                    </label>
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-sm font-medium text-[var(--text-primary)] mb-1">
                     Units Donated
                   </label>
                   <input
@@ -858,7 +974,9 @@ const ViewDonors = () => {
                 )}
 
                 <p className="text-xs text-[var(--text-secondary)]">
-                  Recording this donation logs the exact date &amp; time, updates donor eligibility (90/120 days), and schedules a thank-you email in 10 minutes.
+                  {donationForm.component === 'sdp'
+                    ? 'SDP uses NBTC 2017 apheresis rules (48h gap, ≤2/week, ≤24/year, 28d post whole blood), decrements a kit & slot, and sets +5d expiry if added to inventory.'
+                    : 'Recording this donation logs the exact date & time, updates donor eligibility (90/120 days), and schedules a thank-you email in 10 minutes.'}
                 </p>
               </div>
 

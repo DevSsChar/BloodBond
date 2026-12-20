@@ -17,7 +17,8 @@
     "check:consent": "node lib/consent.selfcheck.js",
     "verify:audit": "node scripts/verify-audit-chain.mjs",
     "check:eligibility": "node lib/eligibilityRules.selfcheck.js && node lib/donorEligibility.selfcheck.js",
-    "check:masking": "node lib/donorMasking.selfcheck.js"
+    "check:masking": "node lib/donorMasking.selfcheck.js",
+    "check:platelets": "node --experimental-default-type=module lib/platelets.selfcheck.js"
   },
   "dependencies": {
     "@google/generative-ai": "^0.24.1",

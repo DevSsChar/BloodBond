@@ -85,6 +85,7 @@ export async function GET(req) {
     const status = searchParams.get("status");
     const search = searchParams.get("search");
     const eligibleOnly = searchParams.get("eligibleOnly") === "true";
+    const apheresisOnly = searchParams.get("apheresisOnly") === "true";
 
     console.log("Query params:", { maxDistance, criticalOnly, bloodType, status, search });
 
@@ -96,6 +97,10 @@ export async function GET(req) {
 
     if (criticalOnly) {
       query.is_critical_ready = true;
+    }
+
+    if (apheresisOnly) {
+      query.apheresis_ready = true;
     }
     
     if (bloodType) {
@@ -193,6 +198,9 @@ export async function GET(req) {
       total_donations: donor.total_donations || 0,
       status: donor.status || 'Active',
       is_critical_ready: donor.is_critical_ready || false,
+      apheresis_ready: Boolean(donor.apheresis_ready),
+      apheresis_screened_at: donor.apheresis_screened_at || null,
+      last_apheresis_at: donor.last_apheresis_at || null,
       distance: donor.distance,
       coordinates: donor.current_location?.coordinates || null,
       created_at: donor.created_at,
@@ -284,5 +292,53 @@ export async function POST(request) {
       { error: 'Internal server error' },
       { status: 500 }
     );
+  }
+}
+
+// PATCH - Bank-only toggle to mark a screened donor as apheresis-ready
+export async function PATCH(request) {
+  try {
+    await connectDB();
+    const session = await getServerSession();
+    if (!session?.user?.email) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const currentUser = await User.findOne({ email: session.user.email });
+    if (!currentUser || currentUser.role !== 'bloodbank_admin') {
+      return NextResponse.json({ error: 'Access denied. Blood bank admin role required.' }, { status: 403 });
+    }
+
+    const { donorId, apheresis_ready } = await request.json();
+    if (!donorId || typeof apheresis_ready !== 'boolean') {
+      return NextResponse.json({ error: 'donorId and boolean apheresis_ready are required' }, { status: 400 });
+    }
+
+    const updated = await Doner.findByIdAndUpdate(
+      donorId,
+      {
+        $set: {
+          apheresis_ready,
+          apheresis_screened_at: apheresis_ready ? new Date() : null
+        }
+      },
+      { new: true }
+    );
+
+    if (!updated) {
+      return NextResponse.json({ error: 'Donor not found' }, { status: 404 });
+    }
+
+    return NextResponse.json({
+      success: true,
+      donor: {
+        _id: updated._id,
+        apheresis_ready: updated.apheresis_ready,
+        apheresis_screened_at: updated.apheresis_screened_at
+      }
+    });
+  } catch (error) {
+    console.error('Error updating donor apheresis readiness:', error);
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

@@ -148,12 +148,15 @@ export async function GET(request) {
         });
       }
       
-      // Get requests grouped by status
-      const [pendingRequests, acceptedRequests, rejectedRequests, completedRequests] = await Promise.all([
+      // Get requests grouped by status (including SDP 24h standby)
+      const [pendingRequests, acceptedRequests, standbyRequests, rejectedRequests, completedRequests] = await Promise.all([
         DonorContactRequest.find({ donorId: donor._id, status: 'pending' })
           .populate('requesterId', 'name email')
           .sort({ createdAt: -1 }),
         DonorContactRequest.find({ donorId: donor._id, status: 'accepted' })
+          .populate('requesterId', 'name email')
+          .sort({ responseDate: -1 }),
+        DonorContactRequest.find({ donorId: donor._id, status: 'standby' })
           .populate('requesterId', 'name email')
           .sort({ responseDate: -1 }),
         DonorContactRequest.find({ donorId: donor._id, status: 'rejected' })
@@ -168,6 +171,7 @@ export async function GET(request) {
       const allRequests = [
         ...pendingRequests,
         ...acceptedRequests,
+        ...standbyRequests,
         ...completedRequests,
         ...rejectedRequests
       ].sort((a, b) => 
@@ -179,6 +183,7 @@ export async function GET(request) {
         requests: allRequests,
         pendingRequests,
         acceptedRequests,
+        standbyRequests,
         rejectedRequests,
         completedRequests
       });

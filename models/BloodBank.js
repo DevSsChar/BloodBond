@@ -15,7 +15,13 @@ const bloodBankSchema = new mongoose.Schema({
   telegram_otp_attempts: { type: Number, default: 0 },
   shift_times_local: { type: [String], default: ["06:00", "14:00", "22:00"] },
   timezone: { type: String, default: "Asia/Kolkata" },
-  telegram_notifications_enabled: { type: Boolean, default: true }
+  telegram_notifications_enabled: { type: Boolean, default: true },
+  // Platelet Surge Mode / Apheresis centre readiness
+  has_apheresis_machine: { type: Boolean, default: false },
+  apheresis_slots_free: { type: Number, default: 0, min: 0 },
+  apheresis_kits_available: { type: Number, default: 0, min: 0 },
+  apheresis_donor_radius_km: { type: Number, default: 15, min: 1, max: 100 },
+  sdp_charge_inr: { type: Number, default: null, min: 0, max: 11000 }
 });
 
 export default mongoose.models.BloodBank || mongoose.model("BloodBank", bloodBankSchema);

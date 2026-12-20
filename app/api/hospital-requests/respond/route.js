@@ -4,12 +4,15 @@ import BloodInventory from '@/models/BloodInventory.js';
 import HospitalInventory from '@/models/HospitalInventory.js';
 import HospitalInventoryLog from '@/models/HospitalInventoryLog.js';
 import HospitalRequest from '@/models/HospitalRequest.js';
+import Donor from '@/models/Doner.js';
+import InAppNotification from '@/models/InAppNotification.js';
 import User from '@/models/user.js';
 import { getServerSession } from 'next-auth/next';
 import { NextResponse } from 'next/server';
 import { authOptions } from '../../auth/[...nextauth]/route.js';
 import { syncUnitsReportedFromInventory } from '@/lib/bloodbankStock.js';
 import { enqueueInventoryNudge } from '@/lib/inventoryNudge.js';
+import { PLATELET_STORAGE_NOTE, isPlateletComponent, validateSdpCharge } from '@/lib/platelets.js';
 
 export async function POST(req) {
   try {
@@ -27,7 +30,7 @@ export async function POST(req) {
       return NextResponse.json({ error: 'Access denied. Blood bank admin role required.' }, { status: 403 });
     }
 
-    const { request_id, action, message } = await req.json();
+    const { request_id, action, message, charge_inr = null } = await req.json();
 
     if (!request_id || !action || !['accepted', 'rejected'].includes(action)) {
       return NextResponse.json({ 
@@ -79,28 +82,36 @@ export async function POST(req) {
     hospitalRequest.responded_at = new Date();
 
     if (action === 'accepted') {
-      // Check blood inventory availability using the blood bank ID
-      console.log('Looking for inventory with:', {
-        bloodbank_id: currentUserBloodBank._id,
-        blood_type: hospitalRequest.blood_type,
-        units_requested: hospitalRequest.units_requested
-      });
-      
-      const bloodInventory = await BloodInventory.findOne({
+      const reqComponent = hospitalRequest.component || 'whole_blood';
+      const isPlatelet = isPlateletComponent(reqComponent);
+
+      // Enforce the Rs. 11,000 regulatory cap server-side for SDP.
+      if (reqComponent === 'sdp' && charge_inr !== null && charge_inr !== undefined && charge_inr !== '') {
+        const chargeCheck = validateSdpCharge(charge_inr);
+        if (!chargeCheck.ok) {
+          return NextResponse.json({ error: chargeCheck.error }, { status: 400 });
+        }
+        hospitalRequest.charge_inr = chargeCheck.value;
+      }
+
+      const inventoryFilter = {
         bloodbank_id: currentUserBloodBank._id,
         blood_type: hospitalRequest.blood_type,
         units_available: { $gte: hospitalRequest.units_requested }
-      });
+      };
+      if (isPlatelet) {
+        inventoryFilter.component = reqComponent;
+        inventoryFilter.expiry_date = { $gt: new Date() };
+      }
 
-      console.log('Found inventory:', bloodInventory);
-      
+      const bloodInventory = await BloodInventory.findOne(inventoryFilter);
+
       // Also check if there's any inventory for this blood type (regardless of units)
       const anyInventory = await BloodInventory.findOne({
         bloodbank_id: currentUserBloodBank._id,
-        blood_type: hospitalRequest.blood_type
+        blood_type: hospitalRequest.blood_type,
+        ...(isPlatelet ? { component: reqComponent, expiry_date: { $gt: new Date() } } : {})
       });
-      
-      console.log('Any inventory for this blood type:', anyInventory);
 
       if (!bloodInventory) {
         const availableUnits = anyInventory ? anyInventory.units_available : 0;
@@ -109,7 +120,11 @@ export async function POST(req) {
         }, { status: 400 });
       }
 
-      // Reduce blood bank inventory
+      // Reduce blood bank inventory (save first so rollback below stays safe; delete at 0 after success)
+      const depletedLotId =
+        bloodInventory.units_available - hospitalRequest.units_requested <= 0
+          ? bloodInventory._id
+          : null;
       bloodInventory.units_available -= hospitalRequest.units_requested;
       await bloodInventory.save();
 
@@ -182,7 +197,32 @@ export async function POST(req) {
         }
       }
 
+      if (depletedLotId) {
+        await BloodInventory.deleteOne({ _id: depletedLotId });
+      }
+
       hospitalRequest.status = 'fulfilled';
+      if (isPlatelet) {
+        hospitalRequest.transport_note = PLATELET_STORAGE_NOTE;
+        hospitalRequest.issued_at = new Date();
+      }
+
+      if (hospitalRequest.assigned_donor_id) {
+        Donor.findById(hospitalRequest.assigned_donor_id)
+          .select('user_id')
+          .then((assignedDonor) => {
+            if (!assignedDonor?.user_id) return null;
+            return InAppNotification.create({
+              user_id: assignedDonor.user_id,
+              type: 'platelet_impact_alert',
+              title: 'Your platelet donation was issued',
+              message: `Your ${hospitalRequest.blood_type} SDP unit has been issued to a patient in need. Thank you for saving a life!`,
+              send_date: new Date(),
+              metadata: { hospitalRequestId: hospitalRequest._id }
+            });
+          })
+          .catch((err) => console.error('impact alert notify', err.message));
+      }
 
       Promise.resolve()
         .then(async () => {
