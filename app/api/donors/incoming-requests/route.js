@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import connectDB from "@/db/connectDB.mjs";
 import Donor from "@/models/Doner.js";
 import DonorContactRequest from "@/models/DonorContactRequest.js";
+import DisasterDonorWave from "@/models/DisasterDonorWave.js";
 import User from "@/models/user.js";
 import { getToken } from "next-auth/jwt";
 
@@ -82,6 +83,33 @@ export async function GET(req) {
     const transformedPending = pendingRequests.map(transformRequest);
     const transformedAccepted = acceptedRequests.map(transformRequest);
     const transformedRejected = rejectedRequests.map(transformRequest);
+
+    // Include sent Disaster Mode donor waves targeting this donor inside Incoming Requests
+    const disasterWaves = await DisasterDonorWave.find({
+      status: "sent",
+      "donors.user_id": token.userId
+    }).sort({ sent_at: -1 }).lean();
+
+    for (const wave of disasterWaves) {
+      const me = (wave.donors || []).find((d) => String(d.user_id) === String(token.userId));
+      const item = {
+        _id: wave._id,
+        type: "disaster_donor_wave",
+        blood_type: wave.blood_type,
+        urgency: "critical",
+        message: `DISASTER MODE: ${wave.blood_bank_name} critically needs ${wave.blood_type} donors within ${wave.radius_km || 25} km.`,
+        requester_name: wave.blood_bank_name,
+        requester_role: "bloodbank_admin",
+        created_at: wave.sent_at || wave.createdAt,
+        status: me?.status || "notified",
+        distance: 0
+      };
+      if (me?.status === "arrived" || me?.status === "donated") {
+        transformedAccepted.unshift({ ...item, status: "accepted" });
+      } else {
+        transformedPending.unshift(item);
+      }
+    }
 
     console.log("✅ Transformed requests - Pending:", transformedPending.length, "Accepted:", transformedAccepted.length, "Rejected:", transformedRejected.length);
 

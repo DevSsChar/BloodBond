@@ -3,6 +3,7 @@ import connectDB from "@/db/connectDB.mjs";
 import BloodBank from "@/models/BloodBank.js";
 import DisasterDonorWave from "@/models/DisasterDonorWave.js";
 import Donor from "@/models/Doner.js";
+import User from "@/models/user.js";
 import InAppNotification from "@/models/InAppNotification.js";
 import { authenticateRole } from "@/lib/roleAuth.js";
 import { isFeatureEnabled } from "@/lib/featureFlags.js";
@@ -40,6 +41,19 @@ export async function POST(req, { params }) {
     }
   }, "user_id").limit(50).lean();
 
+  const userIds = donors.map((d) => d.user_id).filter(Boolean);
+  const users = userIds.length ? await User.find({ _id: { $in: userIds } }, "name").lean() : [];
+  const nameByUserId = new Map(users.map((u) => [String(u._id), u.name || "Donor"]));
+  const waveDonors = donors.map((d) => ({
+    donor_id: d._id,
+    user_id: d.user_id,
+    name: nameByUserId.get(String(d.user_id)) || "Donor",
+    status: "notified",
+    updated_at: new Date(),
+    updated_by: auth.user.email
+  }));
+  const names = waveDonors.map((d) => d.name);
+
   if (donors.length > 0) {
     await InAppNotification.insertMany(
       donors.map((d) => ({
@@ -55,6 +69,8 @@ export async function POST(req, { params }) {
   wave.status = "sent";
   wave.target_count = donors.length;
   wave.notified_count = donors.length;
+  wave.notified_donor_names = names;
+  wave.donors = waveDonors;
   wave.approved_by = auth.user.email;
   wave.sent_at = new Date();
   await wave.save();

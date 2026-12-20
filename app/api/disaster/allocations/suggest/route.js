@@ -54,14 +54,27 @@ export async function POST(req) {
       )
     : [];
 
-  // Auto-suggest targeted donor call waves for critical shortages (e.g. O-) if not already suggested
-  for (const s of snapshot.shortages) {
-    const lowest = s.target_banks?.[0];
+  // Auto-suggest targeted donor call waves for critical shortages (e.g. O-) AND any unmet demand gap
+  const waveGroups = new Set([
+    ...snapshot.shortages.map((s) => s.blood_type),
+    ...unmetGaps.map((g) => g.blood_type)
+  ]);
+
+  for (const bloodType of waveGroups) {
+    const lowest = snapshot.banks
+      .map((b) => {
+        const total = (b.stock || [])
+          .filter((row) => row.blood_type === bloodType)
+          .reduce((sum, row) => sum + (Number(row.units_available) || 0), 0);
+        return { bank_id: b._id, bank_name: b.name, total };
+      })
+      .sort((a, b) => a.total - b.total)[0];
     if (!lowest) continue;
+
     const exists = await DisasterDonorWave.exists({
       event_id: snapshot.event._id,
       blood_bank_id: lowest.bank_id,
-      blood_type: s.blood_type,
+      blood_type: bloodType,
       status: { $in: ["suggested", "approved", "sent"] }
     });
     if (!exists) {
@@ -69,7 +82,7 @@ export async function POST(req) {
         event_id: snapshot.event._id,
         blood_bank_id: lowest.bank_id,
         blood_bank_name: lowest.bank_name,
-        blood_type: s.blood_type,
+        blood_type: bloodType,
         status: "suggested"
       });
     }

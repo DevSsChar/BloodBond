@@ -660,6 +660,15 @@ export default function DisasterConsole({ session, onLogout }) {
                     <div key={w._id} className="rounded-lg border border-amber-200 dark:border-amber-900 p-3 text-xs space-y-1.5">
                       <div className="font-semibold">{w.blood_type} wave · {w.blood_bank_name}</div>
                       <div className="text-gray-500">Radius: {w.radius_km} km · Status: <span className="uppercase">{w.status}</span>{w.status === "sent" ? ` (${w.notified_count} notified)` : ""}</div>
+                      {w.status === "sent" && (w.donors || []).length > 0 ? (
+                        <div className="text-emerald-700 dark:text-emerald-300 font-medium">
+                          {w.donors.map((d) => `${d.name} (${d.status.replace("_", " ")})`).join(" · ")}
+                        </div>
+                      ) : w.status === "sent" && w.notified_donor_names?.length > 0 && (
+                        <div className="text-emerald-700 dark:text-emerald-300 font-medium">
+                          Sent to: {w.notified_donor_names.join(", ")}
+                        </div>
+                      )}
                       {w.status === "suggested" && (
                         <button disabled={busy} onClick={() => handleApproveWave(w._id)} className="rounded bg-amber-600 hover:bg-amber-700 text-white font-semibold px-2.5 py-1">
                           Approve & Notify

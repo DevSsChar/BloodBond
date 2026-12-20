@@ -112,6 +112,27 @@ export default function DisasterRespondPage() {
     }
   };
 
+  const handleDonorStatus = async (waveId, donorName, status) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const res = await fetch(`/api/disaster/respond/donor-wave/${waveId}/status`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ donor_name: donorName, status })
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to update donor status.");
+      setNotice(`Marked ${donorName} as ${status.replace("_", " ")} (blood bank notified).`);
+      await load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   if (loading) {
     return <main className="p-6 text-sm text-gray-500">Loading emergency console…</main>;
   }
@@ -145,6 +166,7 @@ export default function DisasterRespondPage() {
   const allocations = data.allocations || [];
   const requests = data.requests || [];
   const donorWaves = data.donorWaves || [];
+  const notifications = data.notifications || [];
 
   return (
     <main className="min-h-screen bg-gray-50 dark:bg-gray-950 p-4 md:p-6 space-y-5">
@@ -237,9 +259,48 @@ export default function DisasterRespondPage() {
                 </div>
               ))}
             </div>
+
+            <div className="rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-4 space-y-3">
+              <h2 className="font-semibold text-sm flex items-center gap-1.5"><Users className="w-4 h-4 text-amber-500" /> Donor Wave Arrival Tracker (Notifies Blood Bank)</h2>
+              {donorWaves.length === 0 ? (
+                <p className="text-xs text-gray-500">No sent donor waves for this event yet.</p>
+              ) : (
+                donorWaves.map((w) => (
+                  <div key={w._id} className="rounded-lg border border-amber-200 dark:border-amber-900 p-3 text-xs space-y-2">
+                    <div className="font-semibold">{w.blood_type} wave · from {w.blood_bank_name} ({w.notified_count} notified)</div>
+                    {(w.donors || []).length === 0 ? (
+                      <div className="text-gray-500">No donors tracked on this wave.</div>
+                    ) : (
+                      (w.donors || []).map((d) => (
+                        <div key={d.name} className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 dark:border-gray-800 pt-2">
+                          <span><strong>{d.name}</strong> · <span className="uppercase font-semibold">{d.status.replace("_", " ")}</span></span>
+                          <div className="flex gap-1.5">
+                            <button disabled={busy} onClick={() => handleDonorStatus(w._id, d.name, "arrived")} className="rounded bg-blue-600 text-white px-2 py-1 font-semibold">Arrived</button>
+                            <button disabled={busy} onClick={() => handleDonorStatus(w._id, d.name, "donated")} className="rounded bg-emerald-600 text-white px-2 py-1 font-semibold">Donated</button>
+                            <button disabled={busy} onClick={() => handleDonorStatus(w._id, d.name, "no_show")} className="rounded border px-2 py-1">No Show</button>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
           </>
         ) : (
           <>
+            {notifications.length > 0 && (
+              <div className="rounded-xl bg-white dark:bg-gray-900 border border-blue-200 dark:border-blue-900 p-4 space-y-2">
+                <h2 className="font-semibold text-sm text-blue-700 dark:text-blue-300">Notifications (Donor Wave Updates)</h2>
+                {notifications.map((n) => (
+                  <div key={n._id} className="rounded-lg border border-gray-200 dark:border-gray-800 p-2.5 text-xs">
+                    <div className="font-semibold">{n.title}</div>
+                    <div className="text-gray-600 dark:text-gray-300">{n.message}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+
             <div className="rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-4 space-y-3">
               <h2 className="font-semibold text-sm flex items-center gap-1.5"><Truck className="w-4 h-4 text-blue-500" /> Outgoing Dispatches Assigned to Your Bank</h2>
               {allocations.length === 0 ? (
@@ -279,6 +340,15 @@ export default function DisasterRespondPage() {
                     <div>
                       <div className="font-semibold">{w.blood_type} Donor Wave ({w.radius_km} km)</div>
                       <div className="text-gray-500 uppercase">Status: {w.status}{w.status === "sent" ? ` · ${w.notified_count} notified` : ""}</div>
+                      {w.status === "sent" && (w.donors || []).length > 0 ? (
+                        <div className="text-emerald-700 dark:text-emerald-300 font-medium">
+                          {w.donors.map((d) => `${d.name} (${d.status.replace("_", " ")})`).join(" · ")}
+                        </div>
+                      ) : w.status === "sent" && w.notified_donor_names?.length > 0 && (
+                        <div className="text-emerald-700 dark:text-emerald-300 font-medium">
+                          Sent to: {w.notified_donor_names.join(", ")}
+                        </div>
+                      )}
                     </div>
                     {w.status === "suggested" && (
                       <button disabled={busy} onClick={() => handleApproveWave(w._id)} className="rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold px-3 py-1.5">

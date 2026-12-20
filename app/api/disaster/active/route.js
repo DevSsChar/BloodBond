@@ -6,6 +6,7 @@ import DisasterEvent from "@/models/DisasterEvent.js";
 import DisasterRequest from "@/models/DisasterRequest.js";
 import DisasterAllocation from "@/models/DisasterAllocation.js";
 import DisasterDonorWave from "@/models/DisasterDonorWave.js";
+import InAppNotification from "@/models/InAppNotification.js";
 import { authenticateRole } from "@/lib/roleAuth.js";
 import { isFeatureEnabled } from "@/lib/featureFlags.js";
 import { haversineKm } from "@/lib/disaster.js";
@@ -44,6 +45,7 @@ export async function GET(req) {
   let requests = [];
   let allocations = [];
   let donorWaves = [];
+  let notifications = [];
 
   if (eventIds.length > 0) {
     if (auth.role === "hospital") {
@@ -55,6 +57,10 @@ export async function GET(req) {
       allocations = reqIds.length
         ? await DisasterAllocation.find({ request_id: { $in: reqIds } }).sort({ createdAt: -1 }).lean()
         : [];
+      donorWaves = await DisasterDonorWave.find({
+        event_id: { $in: eventIds },
+        status: "sent"
+      }).sort({ createdAt: -1 }).lean();
     } else {
       allocations = await DisasterAllocation.find({
         event_id: { $in: eventIds },
@@ -64,6 +70,10 @@ export async function GET(req) {
         event_id: { $in: eventIds },
         blood_bank_id: profile._id
       }).sort({ createdAt: -1 }).lean();
+      notifications = await InAppNotification.find({
+        user_id: auth.userId,
+        "metadata.wave_id": { $exists: true }
+      }).sort({ createdAt: -1 }).limit(10).lean();
     }
   }
 
@@ -81,6 +91,7 @@ export async function GET(req) {
     events: nearby,
     requests,
     allocations,
-    donorWaves
+    donorWaves,
+    notifications
   });
 }
