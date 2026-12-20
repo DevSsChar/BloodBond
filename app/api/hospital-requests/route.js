@@ -311,9 +311,13 @@ export async function PUT(req) {
         }, { status: 400 });
       }
 
-      // Reduce blood bank inventory
+      // Reduce blood bank inventory (auto-delete lot if it reaches 0)
       inventory.units_available -= hospitalRequest.units_requested;
-      await inventory.save();
+      if (inventory.units_available <= 0) {
+        await BloodInventory.deleteOne({ _id: inventory._id });
+      } else {
+        await inventory.save();
+      }
 
       const respondingBank = await BloodBank.findOne({ user_id: session.user.id });
       if (respondingBank) {

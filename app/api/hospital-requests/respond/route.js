@@ -120,7 +120,11 @@ export async function POST(req) {
         }, { status: 400 });
       }
 
-      // Reduce blood bank inventory
+      // Reduce blood bank inventory (save first so rollback below stays safe; delete at 0 after success)
+      const depletedLotId =
+        bloodInventory.units_available - hospitalRequest.units_requested <= 0
+          ? bloodInventory._id
+          : null;
       bloodInventory.units_available -= hospitalRequest.units_requested;
       await bloodInventory.save();
 
@@ -191,6 +195,10 @@ export async function POST(req) {
             error: 'Failed to update hospital inventory' 
           }, { status: 500 });
         }
+      }
+
+      if (depletedLotId) {
+        await BloodInventory.deleteOne({ _id: depletedLotId });
       }
 
       hospitalRequest.status = 'fulfilled';

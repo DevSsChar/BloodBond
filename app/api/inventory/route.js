@@ -130,8 +130,9 @@ export async function GET(req) {
 
     console.log('GET /api/inventory - Blood bank found:', bloodBank._id);
 
-    // Get all inventory items for this blood bank
-    const inventory = await BloodInventory.find({ bloodbank_id: bloodBank._id })
+    // Auto-remove depleted lots (0 units), then return remaining stock
+    await BloodInventory.deleteMany({ bloodbank_id: bloodBank._id, units_available: { $lte: 0 } });
+    const inventory = await BloodInventory.find({ bloodbank_id: bloodBank._id, units_available: { $gt: 0 } })
       .sort({ blood_type: 1, expiry_date: 1 });
 
     console.log('GET /api/inventory - Found', inventory.length, 'inventory items');
@@ -208,12 +209,19 @@ export async function PUT(req) {
       return NextResponse.json({ error: 'Inventory item not found' }, { status: 404 });
     }
 
+    let deleted = false;
+    if (updatedItem.units_available <= 0) {
+      await BloodInventory.deleteOne({ _id: updatedItem._id });
+      deleted = true;
+    }
+
     afterStockWrite(bloodBank._id, updatedItem.blood_type);
 
     return NextResponse.json({
       success: true,
-      message: 'Inventory item updated successfully',
-      item: updatedItem
+      deleted,
+      message: deleted ? 'Inventory item reached 0 and was removed' : 'Inventory item updated successfully',
+      item: deleted ? null : updatedItem
     });
 
   } catch (error) {
