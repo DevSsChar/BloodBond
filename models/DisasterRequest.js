@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { DISASTER_COMPONENTS, URGENCY_LEVELS } from "@/lib/disaster.js";
+import { DISASTER_COMPONENTS, URGENCY_LEVELS } from "../lib/disaster.js";
 
 const itemSchema = new mongoose.Schema({
   blood_type: { type: String, required: true },

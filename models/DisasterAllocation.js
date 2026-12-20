@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { DISASTER_COMPONENTS } from "@/lib/disaster.js";
+import { DISASTER_COMPONENTS } from "../lib/disaster.js";
 
 const schema = new mongoose.Schema({
   event_id: { type: mongoose.Schema.Types.ObjectId, ref: "DisasterEvent", required: true, index: true },
